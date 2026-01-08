@@ -25,8 +25,6 @@ import java.util.List;
 @Slf4j
 public class Bundle {
 
-
-
     public static final String KEY = "group";
 
     private static final String BUNDLE_KEY = "BUNDLE";
