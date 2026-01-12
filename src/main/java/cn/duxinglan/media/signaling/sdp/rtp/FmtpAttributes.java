@@ -1,6 +1,9 @@
 package cn.duxinglan.media.signaling.sdp.rtp;
 
+import lombok.Data;
+
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -17,14 +20,22 @@ import java.util.Map;
  * <p>
  * 详情请参阅项目根目录下的 LICENSE 文件。
  **/
+@Data
 public class FmtpAttributes {
 
+
     /**
-     * 强类型参数（一个类型只能出现一次）
+     * 用来存放apt相关数据
      */
-    private final Map<Class<? extends FmtpParam>, FmtpParam> typedParams =
+    private Integer associatedPayloadType;
+
+    private final Map<String, String> params =
             new LinkedHashMap<>();
 
+
+    public void putParam(String key, String value) {
+        params.put(key.toLowerCase(Locale.ROOT), value);
+    }
 
 
 }

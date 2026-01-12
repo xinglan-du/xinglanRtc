@@ -15,4 +15,6 @@ package cn.duxinglan.media.signaling.sdp.rtp;
  * 详情请参阅项目根目录下的 LICENSE 文件。
  **/
 public enum PayloadRole {
+
+    RTX, RED, FEC, PRIMARY
 }
