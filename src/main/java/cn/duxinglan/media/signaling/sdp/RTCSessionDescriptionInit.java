@@ -1,6 +1,6 @@
 package cn.duxinglan.media.signaling.sdp;
 
-import cn.duxinglan.media.signaling.sdp.type.RTCSdpType;
+import cn.duxinglan.sdp.entity.type.RTCSdpType;
 
 /**
  *
