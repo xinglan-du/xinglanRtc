@@ -87,7 +87,7 @@
       * @param data 包含 STUN 消息的字节缓冲区。
       */
      public void receiveProcess(InboundPacket data) {
-         StunMessage.decode(data.packet()).ifPresent(message -> {
+         StunMessage.decode(data.getPacket()).ifPresent(message -> {
              try {
                  UsernameAttribute attributes = (UsernameAttribute) message.getAttributes(AttributeType.USERNAME);
                  String[] username = attributes.getUsername().split(":");

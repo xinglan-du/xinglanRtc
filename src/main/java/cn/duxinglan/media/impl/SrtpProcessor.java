@@ -63,7 +63,7 @@
      }
 
      public void receiveProcess(InboundPacket data) {
-         ByteBuf buf = data.packet();
+         ByteBuf buf = data.getPacket();
          //判断数据类型，进行解密
          int pt = buf.getByte(1) & 0xFF;
          if (SrtpUtils.isSrtp(pt)) {
@@ -127,7 +127,7 @@
       *             然后对数据包进行身份验证与解密，并将解密后的数据传递给对应的 RTP 数据处理器。
       */
      private void receiveProcessRtpPacket(@NonNull InboundPacket data) {
-         ByteBuf packet = data.packet();
+         ByteBuf packet = data.getPacket();
          long ssrc = SrtpUtils.getRtpSsrc(packet);
          SRtpContext srtpContext = srtpContextFactory.getClientSrtpContext(ssrc);
          if (srtpContext.contrastAuthTag(packet)) {
@@ -155,7 +155,7 @@
       *             并将解密后的数据传递给对应的 RTCP 数据处理器进行处理。
       */
      private void receiveProcessRtcpPacket(InboundPacket data) {
-         ByteBuf packet = data.packet();
+         ByteBuf packet = data.getPacket();
          long ssrc = SRtcpUtils.getSsrc(packet);
          SRtcpContext sRtcpContext = srtpContextFactory.getClientSrtcpContext(ssrc);
          if (sRtcpContext.contrastAuthTag(packet)) {

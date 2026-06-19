@@ -50,7 +50,7 @@ public class App {
         candidate.setFoundation("1");
         candidate.setComponentId(1);
         candidate.setCandidateTransportType(CandidateTransportType.UDP);
-        candidate.setConnectionAddress("10.240.1.248");
+        candidate.setConnectionAddress("10.240.1.41");
         candidate.setPort(webrtcConfig.getWebrtcRtpPort());
         candidate.setCandidateAddressType(CandidateAddressType.HOST);
         CacheModel.setLocalCandidate(candidate);

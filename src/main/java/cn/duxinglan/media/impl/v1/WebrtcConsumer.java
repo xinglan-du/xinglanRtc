@@ -56,6 +56,8 @@
          this.ssrcs = this.info.getSsrcMap().keySet().stream()
                  .mapToLong(Long::longValue)
                  .toArray();
+         log.info("创建一个媒体消费者，发送的ssrc:{}", ssrcs[0]);
+
      }
 
      @Override

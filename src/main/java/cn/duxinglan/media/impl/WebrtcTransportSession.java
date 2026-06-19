@@ -60,8 +60,8 @@
 
      @Override
      public void receiveProcess(@NonNull InboundPacket data) {
-         ByteBuf buf = data.packet();
-         InetSocketAddress remoteAddress = data.channelContext().getRemoteAddress();
+         ByteBuf buf = data.getPacket();
+         InetSocketAddress remoteAddress = data.getChannelContext().getRemoteAddress();
          log.debug("接受到数据ip：{},端口号：{}", remoteAddress.getHostString(), remoteAddress.getPort());
          //先判断当前数据是谁需要处理
          byte b = buf.getByte(buf.readerIndex());

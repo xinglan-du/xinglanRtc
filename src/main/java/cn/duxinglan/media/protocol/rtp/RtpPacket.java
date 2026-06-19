@@ -111,4 +111,10 @@
      }
 
 
+     public int getHeaderLength() {
+         //TODO 这里暂时没有任何扩展所以可以写死
+         return 12;
+     }
+
+
  }

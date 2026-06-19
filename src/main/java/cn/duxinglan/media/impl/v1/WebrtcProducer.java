@@ -27,6 +27,8 @@
  import lombok.extern.slf4j.Slf4j;
 
  import java.util.List;
+ import java.util.Map;
+ import java.util.concurrent.ConcurrentHashMap;
  import java.util.concurrent.CopyOnWriteArrayList;
 
  @Slf4j
@@ -47,7 +49,7 @@
 
      private final ProducerEvent producerEvent;
 
-     private final InboundRtpStream inboundRtpStream = new InboundRtpStream();
+     private final Map<Long, InboundRtpStreamStats> inboundRtpStreams = new ConcurrentHashMap<>();
 
      public WebrtcProducer(MediaInfoType mediaInfoType, String mediaId, MediaLineInfo.Info info, ProducerEvent producerEvent) {
          this.mediaInfoType = mediaInfoType;
@@ -57,6 +59,7 @@
          this.ssrcs = this.info.getSsrcMap().keySet().stream()
                  .mapToLong(Long::longValue)
                  .toArray();
+         log.info("创建一个媒体生产者，接受的ssrc:{}", ssrcs[0]);
      }
 
      @Override
@@ -67,6 +70,8 @@
      @Override
      public void onRtpPacket(ChannelInRtpPacket channelInRtpPacket) {
          RtpPacket rtpPacket = channelInRtpPacket.getRtpPacket();
+         InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(rtpPacket.getSsrc(), aLong -> new InboundRtpStreamStats(aLong, info.getRtpPayloads()));
+         inboundRtpStreamStats.onRtpPacket(channelInRtpPacket);
          rtpPacket = rtcToMainPacket(rtpPacket);
          for (MediaSink sink : sinks) {
              sink.onRtpPacket(rtpPacket);
@@ -75,9 +80,11 @@
 
      @Override
      public void onRtcpPacket(RtcpPacket rtcpPacket) {
-        if (rtcpPacket instanceof SenderReportRtcpPacket senderReportRtcpPacket) {
-            inboundRtpStream.onSenderReport(senderReportRtcpPacket);
-        }
+         if (rtcpPacket instanceof SenderReportRtcpPacket senderReportRtcpPacket) {
+             long ssrc = senderReportRtcpPacket.getSsrc();
+             InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(ssrc, aLong -> new InboundRtpStreamStats(aLong, info.getRtpPayloads()));
+             inboundRtpStreamStats.onSenderReport(senderReportRtcpPacket);
+         }
      }
 
 

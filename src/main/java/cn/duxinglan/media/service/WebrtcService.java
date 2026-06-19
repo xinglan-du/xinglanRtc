@@ -184,7 +184,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     private class RtpTransportListener implements ChannelHandler.TransportListener {
         @Override
         public void read(InboundPacket inboundPacket) {
-            ChannelContext channelContext = inboundPacket.channelContext();
+            ChannelContext channelContext = inboundPacket.getChannelContext();
             WebrtcTransportSession webrtcTransportSession = webrtcNodeServerMap.computeIfAbsent(channelContext, k -> new WebrtcTransportSession(channelContext, WebrtcService.this));
             webrtcTransportSession.receiveProcess(inboundPacket);
         }

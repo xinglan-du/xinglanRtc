@@ -41,7 +41,7 @@
          if (dtlsContext == null) {
              return;
          }
-         ByteBuf buf = data.packet();
+         ByteBuf buf = data.getPacket();
          int readable = buf.readableBytes();
          byte[] bytes = new byte[readable];
          buf.getBytes(buf.readerIndex(), bytes);
