@@ -14,43 +14,37 @@
  package cn.duxinglan.media.impl.v1.stats;
 
 
+ import lombok.Getter;
+ import lombok.ToString;
+
+ @ToString
+ @Getter
  public class JitterStats {
 
 
      private Integer clockRate;
 
-     private double jitter;
+     private double jitter = 0;
 
-     private long lastTransit;
-
-     private boolean transitInitialized;
-
+     private long lastTransit = -1;
 
      public void setClockRate(int clockRate) {
-         if (this.clockRate != null && this.clockRate == clockRate) {
-             return;
-         }
-         jitter = 0;
-         lastTransit = 0;
-         transitInitialized = false;
+         if (this.clockRate != null && this.clockRate == clockRate) return;
          this.clockRate = clockRate;
+         jitter = 0;
+         lastTransit = -1;
      }
 
-     public void onRtpPacket(long timestamp) {
-         if (clockRate == null) {
-             return;
-         }
-         long arrivalNs = System.nanoTime();
-         long arrivalRtpUnits = arrivalNs * clockRate / 1_000_000_000L;
-         long transit = arrivalRtpUnits - (timestamp & 0xFFFFFFFFL);
-
-         if (transitInitialized) {
+     public void onRtpPacket(long rtpTimestamp, long arrivalNs) {
+         if (clockRate == null) return;
+         long arrivalRtp = (arrivalNs * clockRate) / 1_000_000_000L;
+         long transit = arrivalRtp - (rtpTimestamp & 0xFFFFFFFFL);
+         if (lastTransit != -1) {
              long d = transit - lastTransit;
              jitter += (Math.abs(d) - jitter) / 16.0;
-         } else {
-             transitInitialized = true;
          }
-
          lastTransit = transit;
      }
+
+
  }

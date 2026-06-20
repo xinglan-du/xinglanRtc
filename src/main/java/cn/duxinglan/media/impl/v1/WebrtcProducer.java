@@ -72,6 +72,7 @@
          RtpPacket rtpPacket = channelInRtpPacket.getRtpPacket();
          InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(rtpPacket.getSsrc(), aLong -> new InboundRtpStreamStats(aLong, info.getRtpPayloads()));
          inboundRtpStreamStats.onRtpPacket(channelInRtpPacket);
+         log.info("收到一个包：{}",inboundRtpStreamStats.toString());
          rtpPacket = rtcToMainPacket(rtpPacket);
          for (MediaSink sink : sinks) {
              sink.onRtpPacket(rtpPacket);
