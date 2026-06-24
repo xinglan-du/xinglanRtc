@@ -11,13 +11,9 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.v1;
+ package cn.duxinglan.media.impl.v1.stats;
 
 
- import cn.duxinglan.media.impl.v1.stats.BitrateTracker;
- import cn.duxinglan.media.impl.v1.stats.JitterStats;
- import cn.duxinglan.media.impl.v1.stats.RtpByteCounter;
- import cn.duxinglan.media.impl.v1.stats.SequenceTracker;
  import cn.duxinglan.media.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.protocol.rtcp.SenderReportRtcpPacket;
  import cn.duxinglan.media.protocol.rtp.RtpPacket;
@@ -54,7 +50,7 @@
      }
 
      public void onSenderReport(SenderReportRtcpPacket sr) {
-
+         log.info("接收到一个sr");
          long ntp64 = ((sr.getNtpSec() & 0xFFFFFFFFL) << 32) | (sr.getNtpFrac() & 0xFFFFFFFFL);
          this.lastSrNtp64 = ntp64;
          this.lastSrArrivalNs = System.nanoTime();
@@ -63,29 +59,34 @@
          this.hasSr = true;
      }
 
-     public void onRtpPacket(ChannelInRtpPacket ch) {
+    public void onRtpPacket(ChannelInRtpPacket ch) {
 
-         InboundPacket inbound = ch.getInboundPacket();
-         RtpPacket rtp = ch.getRtpPacket();
+        InboundPacket inbound = ch.getInboundPacket();
+        RtpPacket rtp = ch.getRtpPacket();
 
-         long nowNs = System.nanoTime();
+        long nowNs = System.nanoTime();
 
-         RtpPayload payload = rtpPayloads.get(rtp.getPayloadType());
-         if (payload == null) {
-             return;
-         }
-         jitterStats.setClockRate(payload.getClockRate());
-         jitterStats.onRtpPacket(rtp.getTimestamp(), nowNs);
-         sequenceTracker.onPacket(rtp.getSequenceNumber());
-         bitrateTracker.onPacket(nowNs, inbound.getPacketLength());
-         byteCounter.onRtpPacket(inbound.getPacketLength(), rtp);
-     }
+        bitrateTracker.onPacket(nowNs, inbound.getPacketLength());
+        byteCounter.onRtpPacket(inbound.getPacketLength(), rtp);
+        sequenceTracker.onPacket(rtp.getSequenceNumber());
+
+        RtpPayload payload = rtpPayloads.get(rtp.getPayloadType());
+        if (payload != null) {
+            jitterStats.setClockRate(payload.getClockRate());
+            jitterStats.onRtpPacket(rtp.getTimestamp(), nowNs);
+        }
+    }
 
 
+     /**
+      * 将 NTP 64 位格式的时间戳转换为以纳秒为单位的时间。
+      *
+      * @param ntp64 一个 64 位的 NTP 时间戳，前 32 位表示秒，后 32 位表示小数部分。
+      * @return 对应的以纳秒为单位的时间值。
+      */
      private long ntp64ToNs(long ntp64) {
          long sec = (ntp64 >>> 32);
          long frac = (ntp64 & 0xFFFFFFFFL);
-
          return sec * 1_000_000_000L + (frac * 1_000_000_000L >>> 32);
      }
 

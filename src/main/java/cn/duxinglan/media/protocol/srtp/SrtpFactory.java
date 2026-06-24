@@ -30,8 +30,6 @@ public class SrtpFactory {
     public static final int RTP_HEADER_LENGTH = 12;
 
 
-
-
     public static SRtpPacket parseBytebufToSrtpPacket(ByteBuf byteBuf, int rtpAuthTagLength) {
         SRtpPacket srtpPacket = new SRtpPacket(rtpAuthTagLength);
         srtpPacket.setEncryptByteBuf(byteBuf);

@@ -11,16 +11,19 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.v1.stats;
+package cn.duxinglan.media.impl.v1.stats;
 
 
- import lombok.Getter;
- import lombok.ToString;
- import lombok.extern.slf4j.Slf4j;
+import lombok.Getter;
+import lombok.ToString;
+import lombok.extern.slf4j.Slf4j;
 
- /**
-  * SequenceTracker 类用于跟踪 RTP 序列号的状态，包括计算丢包数量、乱序数量、
-  * 期望接收数量以及丢包率等信息。
+import java.util.HashSet;
+import java.util.Set;
+
+/**
+ * SequenceTracker 类用于跟踪 RTP 序列号的状态，包括计算丢包数量、乱序数量、
+ * 期望接收数量以及丢包率等信息。
   *
   * 功能特点：
   * 1. 根据 16 位序列号扩展为完整的 32 位序列号，解决回环问题。
@@ -39,36 +42,40 @@
      private long baseSeq = -1;
      private long highestSeq = -1;
 
-     private long received = 0;
+    private long received = 0;
 
-     private long outOfOrder = 0;
-     private long duplicate = 0;
+    private long outOfOrder = 0;
+    private long duplicate = 0;
+    private final Set<Long> seenSeqs = new HashSet<>();
 
-     public void onPacket(int seq16) {
+    public void onPacket(int seq16) {
 
-         long seq = seq16 & 0xFFFFL;
+        long seq = seq16 & 0xFFFFL;
 
-         if (baseSeq < 0) {
-             baseSeq = seq;
-             highestSeq = seq;
-             received = 1;
-             return;
-         }
+        if (baseSeq < 0) {
+            baseSeq = seq;
+            highestSeq = seq;
+            received = 1;
+            seenSeqs.add(seq);
+            return;
+        }
 
-         long extSeq = extend(seq, highestSeq);
+        long extSeq = extend(seq, highestSeq);
+        if (!seenSeqs.add(extSeq)) {
+            duplicate++;
+            return;
+        }
 
-         if (extSeq > highestSeq) {
-             received++;
-             highestSeq = extSeq;
+        if (extSeq > highestSeq) {
+            received++;
+            highestSeq = extSeq;
 
-         } else if (extSeq == highestSeq) {
-             duplicate++;
-
-         } else {
-             outOfOrder++;
-             // late packet（不增加 received）
-         }
-     }
+        } else {
+            outOfOrder++;
+            // late packet 依然算作已收到，避免把乱序包误计为丢包
+            received++;
+        }
+    }
 
      /**
       * 根据给定的当前序列号和参考序列号，扩展生成完整的32位序列号。

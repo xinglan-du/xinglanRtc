@@ -16,6 +16,7 @@
 
  import cn.duxinglan.media.core.producer.Producer;
  import cn.duxinglan.media.core.stream.MediaSink;
+ import cn.duxinglan.media.impl.v1.stats.InboundRtpStreamStats;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.protocol.rtcp.*;
@@ -72,7 +73,6 @@
          RtpPacket rtpPacket = channelInRtpPacket.getRtpPacket();
          InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(rtpPacket.getSsrc(), aLong -> new InboundRtpStreamStats(aLong, info.getRtpPayloads()));
          inboundRtpStreamStats.onRtpPacket(channelInRtpPacket);
-         log.info("收到一个包：{}",inboundRtpStreamStats.toString());
          rtpPacket = rtcToMainPacket(rtpPacket);
          for (MediaSink sink : sinks) {
              sink.onRtpPacket(rtpPacket);

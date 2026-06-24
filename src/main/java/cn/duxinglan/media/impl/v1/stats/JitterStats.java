@@ -19,31 +19,45 @@
 
  @ToString
  @Getter
- public class JitterStats {
+public class JitterStats {
 
 
-     private Integer clockRate;
+    private Integer clockRate;
 
-     private double jitter = 0;
+    private double jitter = 0;
 
-     private long lastTransit = -1;
+    private long firstArrivalNs = -1;
+    private long firstRtpTimestamp = -1;
+    private long lastTransit = -1;
 
-     public void setClockRate(int clockRate) {
-         if (this.clockRate != null && this.clockRate == clockRate) return;
-         this.clockRate = clockRate;
-         jitter = 0;
-         lastTransit = -1;
-     }
+    public void setClockRate(int clockRate) {
+        if (this.clockRate != null && this.clockRate == clockRate) return;
+        this.clockRate = clockRate;
+        jitter = 0;
+        firstArrivalNs = -1;
+        firstRtpTimestamp = -1;
+        lastTransit = -1;
+    }
 
-     public void onRtpPacket(long rtpTimestamp, long arrivalNs) {
-         if (clockRate == null) return;
-         long arrivalRtp = (arrivalNs * clockRate) / 1_000_000_000L;
-         long transit = arrivalRtp - (rtpTimestamp & 0xFFFFFFFFL);
-         if (lastTransit != -1) {
-             long d = transit - lastTransit;
-             jitter += (Math.abs(d) - jitter) / 16.0;
-         }
-         lastTransit = transit;
+    public void onRtpPacket(long rtpTimestamp, long arrivalNs) {
+        if (clockRate == null) return;
+        if (firstArrivalNs < 0) {
+            firstArrivalNs = arrivalNs;
+            firstRtpTimestamp = rtpTimestamp & 0xFFFFFFFFL;
+        }
+
+        long arrivalDeltaNs = arrivalNs - firstArrivalNs;
+        long arrivalSeconds = arrivalDeltaNs / 1_000_000_000L;
+        long arrivalRemainderNs = arrivalDeltaNs % 1_000_000_000L;
+        long arrivalRtp = arrivalSeconds * clockRate
+                + (arrivalRemainderNs * clockRate) / 1_000_000_000L;
+        long rtpDelta = (rtpTimestamp - firstRtpTimestamp) & 0xFFFFFFFFL;
+        long transit = arrivalRtp - rtpDelta;
+        if (lastTransit != -1) {
+            long d = transit - lastTransit;
+            jitter += (Math.abs(d) - jitter) / 16.0;
+        }
+        lastTransit = transit;
      }
 
 
