@@ -18,6 +18,7 @@
  import cn.duxinglan.media.core.stream.MediaSink;
  import cn.duxinglan.media.impl.v1.stats.InboundRtpStreamStats;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
  import cn.duxinglan.media.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.protocol.rtcp.*;
  import cn.duxinglan.media.protocol.rtp.RtpPacket;
@@ -88,6 +89,42 @@
          }
      }
 
+     @Override
+     public RtcpPacket generatedRtcp() {
+
+         if (inboundRtpStreams.isEmpty()) {
+             return null;
+         }
+
+         Long mainSsrc = getMainSsrc();
+         InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.get(mainSsrc);
+
+         if (!inboundRtpStreamStats.getSenderReportInfo().isReceived()) {
+             return null;
+         }
+
+         ReceiverReportSnapshot snapshot = inboundRtpStreamStats.onGeneratedReceiverReport();
+         ReceiverReportRtcpPacket receiverReportRtcpPacket = new ReceiverReportRtcpPacket();
+         receiverReportRtcpPacket.setVersion((byte) 2);
+         receiverReportRtcpPacket.setPadding((byte) 0);
+         receiverReportRtcpPacket.setRc(1);
+         receiverReportRtcpPacket.setLength(7);
+         receiverReportRtcpPacket.setPayloadType(RtcpPayloadType.RECEIVER_REPORT.value);
+         receiverReportRtcpPacket.setSsrc(1);
+         ReceiverReportBlock receiverReportBlock = new ReceiverReportBlock();
+         receiverReportBlock.setSourceSsrc(mainSsrc);
+         receiverReportBlock.setFractionLost(snapshot.getFractionLost());
+         receiverReportBlock.setLost(snapshot.getCumulativeLost());
+         receiverReportBlock.setExtHighestSeq(snapshot.getExtendedMaxSeq());
+         receiverReportBlock.setCycles(0);
+         receiverReportBlock.setJitter(snapshot.getJitter());
+         receiverReportBlock.setLsr(snapshot.getLsr());
+         receiverReportBlock.setDlsr(snapshot.getDlsr());
+         receiverReportBlock.setDelaySeconds(0);
+         receiverReportRtcpPacket.addReceiverReportBlock(receiverReportBlock);
+         return receiverReportRtcpPacket;
+     }
+
 
      @Override
      public void addSink(MediaSink sink) {
@@ -128,6 +165,10 @@
          psFbRtcpPacket.setSenderSsrc(1);
          psFbRtcpPacket.setMediaSsrc(ssrcs[0]);
          this.producerEvent.onRtcpPacket(new RtcpGroupPacket(psFbRtcpPacket));
+     }
 
+
+     private Long getMainSsrc() {
+         return ssrcs[0];
      }
  }

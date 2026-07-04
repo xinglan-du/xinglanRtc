@@ -20,8 +20,10 @@
  import java.util.List;
 
  /**
-  * 表示媒体会话的接口。
-  * 定义了获取会话标识的方法，用于标识具体的媒体会话实例。
+  * MediaSession 接口用于定义媒体会话的基本操作。
+  * 媒体会话是一个抽象的媒体处理单元，负责管理 RTP 和 RTCP 数据包，
+  * 维护会话的路由关系，以及通道上下文的添加与移除。
+  * 该接口定义了与会话相关的核心方法，便于实现与媒体流的处理与管理。
   */
  public interface MediaSession {
 
@@ -37,4 +39,6 @@
      void removeChannelContext(ChannelContext channelContext);
 
      void onRtcpPacket(List<RtcpPacket> rtcpPackets);
+
+     void release();
  }

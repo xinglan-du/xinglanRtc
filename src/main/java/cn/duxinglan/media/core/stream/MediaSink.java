@@ -16,10 +16,28 @@
 
  import cn.duxinglan.media.protocol.rtp.RtpPacket;
 
+ /**
+  * MediaSink 接口定义了一个用于接收和处理媒体数据的抽象。
+  * 它通常被用于实时通信场景中，通过该接口消费者可以处理 RTP 数据包并管理媒体流的控制。
+  */
  public interface MediaSink {
 
-
+     /**
+      * 处理接收到的 RTP 数据包。
+      * 该方法用于处理实时传输协议 (RTP) 数据流所传输的媒体数据，通常被用作后台媒体处理的主要入口点。
+      *
+      * @param packet 表示接收到的 RTP 数据包。包含了媒体数据和必要的协议信息，
+      *               例如序列号、时间戳、同步源标识符(SSRC)等。
+      */
      void onRtpPacket(RtpPacket packet);
 
+     /**
+      * 添加一个 {@code MediaStreamControl} 实例以管理媒体流的控制逻辑。
+      * 通过此方法，可以将指定的 {@code MediaStreamControl} 与 {@code MediaSink} 关联，
+      * 为媒体流提供附加的控制功能，例如发送 PLI 请求。
+      *
+      * @param mediaStreamControl 用于管理媒体流控制的 {@code MediaStreamControl} 实例。
+      *                           该参数不能为 {@code null}，并应实现所需的控制逻辑。
+      */
      void addMediaStreamControl(MediaStreamControl mediaStreamControl);
  }

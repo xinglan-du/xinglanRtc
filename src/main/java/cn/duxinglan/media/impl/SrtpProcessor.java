@@ -93,6 +93,17 @@
          return encryptBytebuf;
      }
 
+     /**
+      * 处理 RTCP（Real-time Transport Control Protocol）组包的发送和加密流程。
+      * <p>
+      * 首先将 RTCP 组包中的各个 RTCP 包进行序列化并写入缓冲区，
+      * 然后通过 SRTP（Secure RTP）加密上下文对数据进行加密处理，
+      * 最终返回包含加密数据的缓冲区。
+      *
+      * @param channelContext  用于分配缓冲区或传输数据的通道上下文，提供网络通信的基本功能。
+      * @param rtcpGroupPacket 表示 RTCP 组包的对象，包含一个或多个 RTCP 包的集合。
+      * @return 包含加密数据的 {@code ByteBuf}，准备好用于发送的缓冲区。
+      */
      public ByteBuf sendProcess(ChannelContext channelContext, RtcpGroupPacket rtcpGroupPacket) {
          RtcpPacket[] rtcpPackets = rtcpGroupPacket.rtcpPackets();
          int totalLength = 0;

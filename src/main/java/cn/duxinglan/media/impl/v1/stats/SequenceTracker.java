@@ -11,25 +11,25 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
-package cn.duxinglan.media.impl.v1.stats;
+ package cn.duxinglan.media.impl.v1.stats;
 
 
-import lombok.Getter;
-import lombok.ToString;
-import lombok.extern.slf4j.Slf4j;
+ import lombok.Getter;
+ import lombok.ToString;
+ import lombok.extern.slf4j.Slf4j;
 
-import java.util.HashSet;
-import java.util.Set;
+ import java.util.HashSet;
+ import java.util.Set;
 
-/**
- * SequenceTracker 类用于跟踪 RTP 序列号的状态，包括计算丢包数量、乱序数量、
- * 期望接收数量以及丢包率等信息。
-  *
+ /**
+  * SequenceTracker 类用于跟踪 RTP 序列号的状态，包括计算丢包数量、乱序数量、
+  * 期望接收数量以及丢包率等信息。
+  * <p>
   * 功能特点：
   * 1. 根据 16 位序列号扩展为完整的 32 位序列号，解决回环问题。
   * 2. 统计收到的总序列号数量、乱序数量以及重复的序列号数量。
   * 3. 提供丢包统计功能，包括计算丢包数量与丢包率。
-  *
+  * <p>
   * 用途：
   * 适用于需要进行序列号完整性与丢包分析的实时通信场景。
   */
@@ -42,40 +42,51 @@ import java.util.Set;
      private long baseSeq = -1;
      private long highestSeq = -1;
 
-    private long received = 0;
+     private long received = 0;
 
-    private long outOfOrder = 0;
-    private long duplicate = 0;
-    private final Set<Long> seenSeqs = new HashSet<>();
+     private long outOfOrder = 0;
+     private long duplicate = 0;
+     private final Set<Long> seenSeqs = new HashSet<>();
 
-    public void onPacket(int seq16) {
+     /**
+      * 上一次生成 Receiver Report 时的 expected。
+      */
+     private long lastExpected;
 
-        long seq = seq16 & 0xFFFFL;
+     /**
+      * 上一次生成 Receiver Report 时的 received。
+      */
+     private long lastReceived;
 
-        if (baseSeq < 0) {
-            baseSeq = seq;
-            highestSeq = seq;
-            received = 1;
-            seenSeqs.add(seq);
-            return;
-        }
 
-        long extSeq = extend(seq, highestSeq);
-        if (!seenSeqs.add(extSeq)) {
-            duplicate++;
-            return;
-        }
+     public void onPacket(int seq16) {
 
-        if (extSeq > highestSeq) {
-            received++;
-            highestSeq = extSeq;
+         long seq = seq16 & 0xFFFFL;
 
-        } else {
-            outOfOrder++;
-            // late packet 依然算作已收到，避免把乱序包误计为丢包
-            received++;
-        }
-    }
+         if (baseSeq < 0) {
+             baseSeq = seq;
+             highestSeq = seq;
+             received = 1;
+             seenSeqs.add(seq);
+             return;
+         }
+
+         long extSeq = extend(seq, highestSeq);
+         if (!seenSeqs.add(extSeq)) {
+             duplicate++;
+             return;
+         }
+
+         if (extSeq > highestSeq) {
+             received++;
+             highestSeq = extSeq;
+
+         } else {
+             outOfOrder++;
+             // late packet 依然算作已收到，避免把乱序包误计为丢包
+             received++;
+         }
+     }
 
      /**
       * 根据给定的当前序列号和参考序列号，扩展生成完整的32位序列号。
@@ -129,6 +140,46 @@ import java.util.Set;
      public double getLossRate() {
          long expected = getExpected();
          return expected == 0 ? 0 : (double) getLost() / expected;
+     }
+
+
+     /**
+      * 生成 Receiver Report 中与序列号相关的统计。
+      */
+     public SequenceReportSnapshot createReceiverReportSnapshot() {
+
+         long expected = getExpected();
+         long received = getReceived();
+
+         long cumulativeLost = getLost();
+
+         long expectedInterval = expected - lastExpected;
+         long receivedInterval = received - lastReceived;
+         long lostInterval = expectedInterval - receivedInterval;
+
+         int fractionLost = 0;
+
+         if (expectedInterval > 0 && lostInterval > 0) {
+             fractionLost = (int) ((lostInterval << 8) / expectedInterval);
+
+             if (fractionLost > 255) {
+                 fractionLost = 255;
+             }
+         }
+
+         lastExpected = expected;
+         lastReceived = received;
+
+         return new SequenceReportSnapshot(
+                 fractionLost,
+                 cumulativeLost,
+                 highestSeq
+         );
+     }
+
+
+     public record SequenceReportSnapshot(int fractionLost, long cumulativeLost, long extendedMaxSeq) {
+
      }
 
 

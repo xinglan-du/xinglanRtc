@@ -43,6 +43,8 @@
       */
      void onRtcpPacket(RtcpPacket rtcpPacket);
 
+     RtcpPacket generatedRtcp();
+
 
      /**
       * 定义一个生产者事件处理的接口，用于处理生产者侧的事件回调。

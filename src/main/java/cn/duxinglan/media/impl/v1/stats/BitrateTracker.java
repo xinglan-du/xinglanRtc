@@ -34,7 +34,6 @@
   * 使用场景：
   * 适用于流媒体、实时通信等需要实时统计数据传输速率的场景。
   */
- @ToString
  @Getter
  public class BitrateTracker {
 
