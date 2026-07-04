@@ -134,7 +134,7 @@
          @Override
          public void run() {
              //执行发送SR/RR消息
-             log.info("定时调度执行SR/RR的发送命令,当前对象地址:{}", WebrtcSession.this);
+             log.debug("定时调度执行SR/RR的发送命令,当前对象地址:{}", WebrtcSession.this);
              sendRTCP();
          }
      };
@@ -177,7 +177,7 @@
 
      @Override
      public void onRtpPacket(ChannelInRtpPacket rtpPacket) {
-         log.info("接收到rtp包，当前对象地址:{}", this);
+         log.debug("接收到rtp包，当前对象地址:{}", this);
          long ssrc = rtpPacket.getRtpPacket().getSsrc();
          producers.computeIfPresent(ssrc, (key, producer) -> {
              producer.onRtpPacket(rtpPacket);
@@ -188,7 +188,7 @@
 
      @Override
      public void onRtcpPacket(List<RtcpPacket> rtcpPackets) {
-         log.info("接收到rtcp包，当前对象地址:{}", this);
+         log.debug("接收到rtcp包，当前对象地址:{}", this);
          for (RtcpPacket rtcpPacket : rtcpPackets) {
              long ssrc = 0;
              switch (rtcpPacket) {

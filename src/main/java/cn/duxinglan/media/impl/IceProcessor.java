@@ -101,7 +101,13 @@
                          StunMessage bindingSuccessMessage = StunMessage.createBindingSuccessMessage(password, message, channelContext.getRemoteAddress());
                          channelContext.send(bindingSuccessMessage);
                          PriorityAttribute priorityAttribute = (PriorityAttribute) message.getAttributes(AttributeType.PRIORITY);
-                         iceProcessorEvent.onTransportContext(transportContext);
+                         UseCandidate useCandidate = (UseCandidate) message.getAttributes(AttributeType.USE_CANDIDATE);
+                         if (useCandidate != null) {
+                             log.debug("当前通道被选择：{}", data.getChannelContext().getRemoteAddress());
+                             iceProcessorEvent.onTransportContext(transportContext);
+                         }
+
+
                      }
                  });
 
@@ -113,13 +119,12 @@
      }
 
 
-     public ByteBuf sendProcess(ChannelContext channelContext,StunMessage stunMessage) {
+     public ByteBuf sendProcess(ChannelContext channelContext, StunMessage stunMessage) {
          int totalLength = stunMessage.getTotalLength();
          ByteBuf byteBuf = channelContext.allocateByteBuf(totalLength);
          stunMessage.writeTo(byteBuf);
          return byteBuf;
      }
-
 
 
      /**
@@ -169,7 +174,6 @@
          FingerprintAttribute stunAttribute = (FingerprintAttribute) message.getAttributes(AttributeType.FINGERPRINT);
          return stunAttribute.getFingerprint() == calcValue;
      }
-
 
 
      /**

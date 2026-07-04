@@ -47,7 +47,7 @@
      }
 
      public void onSenderReport(SenderReportRtcpPacket sr) {
-         log.info("接收到一个sr");
+         log.debug("接收到一个sr");
          senderReportInfo.onSrInfo(sr);
      }
 

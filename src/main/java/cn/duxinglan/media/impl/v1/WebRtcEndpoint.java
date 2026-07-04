@@ -33,6 +33,11 @@
 
  import java.util.Collection;
 
+ /**
+  * WebRtcEndpoint 类是一个实现 WebRTC 通信的端点，它通过集成多个接口（Endpoint, WebrtcProcessor.IWebrtcProcessorEvent, WebrtcSession.SessionEvent），
+  * 提供了对 WebRTC 信令、会话处理和媒体处理的支持。
+  * 该类的主要作用是处理端点与远程客户端之间的 WebRTC 信令交换、负责 ICE 建立、媒体会话的创建和管理。
+  */
  @Slf4j
  public class WebRtcEndpoint implements Endpoint, WebrtcProcessor.IWebrtcProcessorEvent, WebrtcSession.SessionEvent {
 

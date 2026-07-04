@@ -52,6 +52,7 @@
      private SrtpProcessor srtpProcessor;
 
      public WebrtcTransportSession(ChannelContext channelContext, TransportContextLookup transportContextLookup) {
+         log.info("创建WebrtcTransportSession对象，远端地址为：{}", channelContext.getRemoteAddress());
          this.channelContext = channelContext;
          this.transportContextLookup = transportContextLookup;
          this.iceProcessor = new IceProcessor(channelContext, this);
