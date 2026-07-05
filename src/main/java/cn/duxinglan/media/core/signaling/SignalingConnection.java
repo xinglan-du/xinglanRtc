@@ -13,9 +13,7 @@
   */
  package cn.duxinglan.media.core.signaling;
 
- /**
-  * ..
-  */
+
  public abstract class SignalingConnection {
 
      public void sendInitMessage(EndpointMessage endpointMessage) {

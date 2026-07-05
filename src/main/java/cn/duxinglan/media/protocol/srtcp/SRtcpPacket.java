@@ -1,6 +1,5 @@
 package cn.duxinglan.media.protocol.srtcp;
 
-import cn.duxinglan.media.core.INetworkPacket;
 import cn.duxinglan.media.transport.nio.webrtc.SRtcpContext;
 import cn.duxinglan.media.transport.nio.webrtc.SrtpUtils;
 import io.netty.buffer.ByteBuf;
@@ -30,7 +29,7 @@ import java.security.MessageDigest;
  * 详情请参阅项目根目录下的 LICENSE 文件。
  **/
 @Slf4j
-public class SRtcpPacket implements INetworkPacket {
+public class SRtcpPacket {
 
     public static final int S_RTCP_HEADER_LENGTH = 8;
 
@@ -167,20 +166,18 @@ public class SRtcpPacket implements INetworkPacket {
         encryptByteBuf.writeBytes(authTag);
     }
 
-
-    @Override
+/*
     public int getTotalLength() {
 //        return SRtcpFactory.S_RTCP_HEADER_LENGTH + sourceByteBuf.readableBytes() + SRtcpFactory.S_RTCP_INDEX_LENGTH + authTagLength;
         return encryptByteBuf.readableBytes();
-    }
+    }*/
 
-    @Override
-    public void writeTo(ByteBuf out) {
+/*    public void writeTo(ByteBuf out) {
         if (encryptByteBuf == null) {
             throw new IllegalArgumentException("encryptByteBuf未设置");
         }
         out.writeBytes(encryptByteBuf);
-    }
+    }*/
 
 
     /**

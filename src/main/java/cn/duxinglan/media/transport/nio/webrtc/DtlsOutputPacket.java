@@ -13,12 +13,11 @@
  */
 package cn.duxinglan.media.transport.nio.webrtc;
 
-import cn.duxinglan.media.core.INetworkPacket;
 import cn.duxinglan.media.transport.udp.BasePacket;
 import io.netty.buffer.ByteBuf;
 
 
-public class DtlsOutputPacket implements INetworkPacket, BasePacket {
+public class DtlsOutputPacket implements BasePacket {
 
     private final byte[] buf;
     private final int off;
@@ -30,12 +29,10 @@ public class DtlsOutputPacket implements INetworkPacket, BasePacket {
         this.len = len;
     }
 
-    @Override
     public int getTotalLength() {
         return len;
     }
 
-    @Override
     public void writeTo(ByteBuf out) {
         out.writeBytes(buf, off, len);
     }

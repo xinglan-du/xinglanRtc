@@ -16,7 +16,6 @@
  import cn.duxinglan.ice.StunAttributeFactory;
  import cn.duxinglan.ice.StunUtils;
  import cn.duxinglan.ice.attribute.*;
- import cn.duxinglan.media.core.INetworkPacket;
  import cn.duxinglan.media.transport.udp.BasePacket;
  import io.netty.buffer.ByteBuf;
  import io.netty.buffer.ByteBufUtil;
@@ -38,7 +37,7 @@
 
 
  @Slf4j
- public abstract class StunMessage implements INetworkPacket, BasePacket {
+ public abstract class StunMessage implements BasePacket {
 
      /**
       * 定义了 STUN 数据报文的头部长度。

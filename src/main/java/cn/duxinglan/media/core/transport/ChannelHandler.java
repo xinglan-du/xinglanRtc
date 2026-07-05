@@ -32,6 +32,33 @@
  import java.util.concurrent.Executor;
  import java.util.concurrent.atomic.AtomicBoolean;
 
+ /**
+  * ChannelHandler 是一个抽象类，负责处理入站和出站数据包的调度与传输。
+  * 可以通过实现该类来实现对不同协议的具体处理逻辑。
+  * <p>
+  * 特性与功能：
+  * 1. 提供入站（inbound）和出站（outbound）数据的异步调度管控。
+  * 2. 支持基于线程安全的队列机制处理数据流。
+  * 3. 维护通道上下文的状态，保证多客户端网络通信中的上下文管理。
+  * 4. 利用传输监听器（TransportListener）处理数据包的编码与解码。
+  * <p>
+  * 核心组件：
+  * - Channel: 通道接口，负责管理网络连接及缓冲区分配。
+  * - TransportListener: 处理入站和出站数据包的组成部分。
+  * - Executor: 用于异步任务调度的线程池。
+  * - ChannelContext: 每个远程地址对应的上下文，支持数据包发送和缓冲区分配。
+  * <p>
+  * 子类需要通过构造函数提供自定义的 TransportListener 实现。
+  * <p>
+  * 线程安全性：
+  * - `inQueue` 和 `outQueue` 是基于 `ConcurrentLinkedQueue` 实现的线程安全队列。
+  * - `inRunning` 和 `outRunning` 使用原子布尔值 `AtomicBoolean` 保证调度状态的无锁切换。
+  * - `channelContextMap` 使用 `ConcurrentHashMap` 实现多线程上下文安全管理。
+  * <p>
+  * 常见场景：
+  * - 用于构建泛化的网络通信框架，处理如 RTP 或 RTCP 协议的数据包。
+  * - 支持非阻塞式网络模型，适用于高并发场景。
+  */
  @Slf4j
  public abstract class ChannelHandler implements ChannelListener {
 
@@ -181,6 +208,6 @@
          void read(InboundPacket inboundPacket);
 
 
-          ByteBuf write(OutboundPacket outboundPacket);
+         ByteBuf write(OutboundPacket outboundPacket);
      }
  }

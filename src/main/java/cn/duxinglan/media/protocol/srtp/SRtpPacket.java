@@ -1,6 +1,5 @@
 package cn.duxinglan.media.protocol.srtp;
 
-import cn.duxinglan.media.core.INetworkPacket;
 import cn.duxinglan.media.transport.nio.webrtc.SRtpContext;
 import cn.duxinglan.media.transport.nio.webrtc.SrtpUtils;
 import io.netty.buffer.ByteBuf;
@@ -32,7 +31,7 @@ import java.security.MessageDigest;
 
 @Slf4j
 @Data
-public class SRtpPacket implements INetworkPacket {
+public class SRtpPacket {
 
     public static final int RTP_HEADER_LENGTH = 12;
 
@@ -59,19 +58,19 @@ public class SRtpPacket implements INetworkPacket {
     public SRtpPacket(int authTagLength) {
         this.authTagLength = authTagLength;
     }
+/*
 
-    @Override
     public int getTotalLength() {
         return encryptByteBuf.readableBytes();
     }
 
-    @Override
     public void writeTo(ByteBuf out) {
         if (encryptByteBuf == null) {
             throw new IllegalArgumentException("encryptByteBuf未设置");
         }
         out.writeBytes(encryptByteBuf);
     }
+*/
 
     public ByteBuf decrypt(SRtpContext srtpContext) throws InvalidAlgorithmParameterException, ShortBufferException, IllegalBlockSizeException, BadPaddingException, InvalidKeyException {
         if (this.decryptByteBuf != null) {
