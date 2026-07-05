@@ -68,10 +68,6 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
      */
     private final Map<ChannelHandlerContext, WsSignalingConnection> wsSignalingConnectionMap = new ConcurrentHashMap<>();
 
-    /*private final ExecutorService executor = Executors.newFixedThreadPool(
-            Runtime.getRuntime().availableProcessors()
-    );
-*/
 
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -117,9 +113,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     @Override
     public void onAction(ChannelHandlerContext context) {
         wsSignalingConnectionMap.put(context, new WsSignalingConnection(context));
-     /*   WebrtcSignalingChannelContext webrtcSignalingChannelContext = new WebrtcSignalingChannelContext(context);
-        WebrtcNodeServer webrtcNodeServer = new WebrtcNodeServer(webrtcSignalingChannelContext);
-        webrtcNodeServerMap.put(context, webrtcNodeServer);*/
+
 
     }
 
@@ -134,10 +128,6 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     @Override
     public void handleSignalingData(ChannelHandlerContext context, SignalingData signalingData) {
 
-       /* WebrtcNodeServer webrtcNodeServer = webrtcNodeServerMap.get(context);
-        if (webrtcNodeServer != null) {
-            webrtcNodeServer.handleSignalingData(signalingData);
-        }*/
     }
 
 

@@ -13,12 +13,9 @@
   */
  package cn.duxinglan.room;
 
- import cn.duxinglan.media.core.IConsumer;
- import cn.duxinglan.media.core.IMediaNode;
  import cn.duxinglan.media.core.MediaSession;
  import cn.duxinglan.media.core.endpoint.Endpoint;
  import cn.duxinglan.media.impl.DefaultRouter;
- import cn.duxinglan.media.impl.webrtc.GlobalProducerMediaRouter;
  import lombok.extern.slf4j.Slf4j;
 
  import java.util.ArrayList;
@@ -29,8 +26,6 @@
  public class RoomService {
 
      private static volatile RoomService instance;
-
-     private List<IMediaNode> mediaNodeList = new ArrayList<>();
 
      private List<Endpoint> endpointList = new ArrayList<>();
 
@@ -63,21 +58,5 @@
      }
 
 
-     public void removeMediaNode(IMediaNode removeMediaNode) {
-         if (mediaNodeList.remove(removeMediaNode)) {
-             GlobalProducerMediaRouter globalMediaRouter = removeMediaNode.getGlobalMediaRouter();
-             List<IConsumer> consumerList = globalMediaRouter.getConsumer();
-             for (IConsumer consumer : consumerList) {
-                 for (IMediaNode mediaNode : mediaNodeList) {
-                     boolean b = mediaNode.removeConsumer(consumer);
-                     if (b) {
-                         mediaNode.updateOfferInfo();
-                     }
-                 }
-             }
-
-         }
-
-     }
 
  }

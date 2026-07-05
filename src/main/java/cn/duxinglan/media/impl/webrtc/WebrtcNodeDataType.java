@@ -1,9 +1,4 @@
-package cn.duxinglan.media.impl.webrtc;
-
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonValue;
-
-/**
+/*
  *
  * 版权所有 (c) 2025 www.duxinglan.cn
  * <p>
@@ -16,7 +11,16 @@ import com.fasterxml.jackson.annotation.JsonValue;
  * 收费运维、收费技术支持等行为。
  * <p>
  * 详情请参阅项目根目录下的 LICENSE 文件。
- **/
+ */
+package cn.duxinglan.media.impl.webrtc;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+
+/**
+ * 表示WebRTC节点信令的枚举类型，用于描述WebRTC节点在通信中的信令角色类型。
+ * 枚举包含两种类型的信令，分别是"提议"和"回复"。
+ */
 public enum WebrtcNodeDataType {
 
     /**

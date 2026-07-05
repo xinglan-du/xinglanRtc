@@ -2,7 +2,6 @@ package cn.duxinglan.media.service;
 
 import cn.duxinglan.media.config.WebrtcConfig;
 import cn.duxinglan.media.signaling.webrtc.WebsocketSignalingBootstrap;
-import cn.duxinglan.media.transport.nio.webrtc.server.WebrtcUdpServer;
 import io.netty.channel.Channel;
 import lombok.extern.slf4j.Slf4j;
 
@@ -32,10 +31,6 @@ public class MediaServer {
 
     private WebsocketSignalingBootstrap websocketSignalingBootstrap;
 
-    private Thread thread;
-
-    private WebrtcUdpServer webrtcUdpServer;
-
     private WebrtcService webrtcService;
 
     public static MediaServer getInstance(WebrtcConfig webrtcConfig) {
@@ -56,7 +51,6 @@ public class MediaServer {
 
 
     public void startWebrtc() {
-
         if (webrtcService == null) {
             synchronized (MediaServer.class) {
                 if (webrtcService == null) {
@@ -72,22 +66,7 @@ public class MediaServer {
         }
 
 
-       /* websocketSignalingBootstrap = new WebsocketSignalingBootstrap(webrtcConfig.getSignalingPort(), webrtcConfig.getSignalingPath());
-        websocketSignalingBootstrap.start();
-        webrtcUdpServer = new WebrtcUdpServer();
-        thread = new Thread(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    webrtcUdpServer.start(webrtcConfig.getWebrtcRtpPort());
-                } catch (IOException e) {
-                    log.error(e.getMessage(), e);
-                }
-            }
-        });
-        thread.start();*/
 
-//        webRtcNettyBootstrap = new WebRtcNettyBootstrap(webrtcConfig.getWebrtcRtpPort());
     }
 
 

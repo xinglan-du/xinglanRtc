@@ -16,7 +16,6 @@
  import cn.duxinglan.media.impl.dtls.DTLSKeyMaterial;
  import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.signaling.sdp.RTCSessionDescriptionInit;
- import cn.duxinglan.media.transport.nio.webrtc.handler.ice.IceHandler;
  import cn.duxinglan.media.transport.nio.webrtc.handler.ice.LocalIceInfo;
  import cn.duxinglan.sdp.entity.IceInfo;
  import cn.duxinglan.sdp.entity.MediaDescription;
@@ -128,7 +127,7 @@
      public WebrtcProcessor(DTLSKeyMaterial keyMaterial, IWebrtcProcessorEvent webrtcProcessorEvent) throws Exception {
          this.keyMaterial = keyMaterial;
          this.webrtcProcessorEvent = webrtcProcessorEvent;
-         this.localIceInfo = IceHandler.craterLocalIceInfo(webrtcProcessorEvent.getWebrtcNode());
+         this.localIceInfo = new LocalIceInfo();
          initRtpPayloads();
          log.debug("本地的ice信息ufrag：{};pwd:{}", localIceInfo.getLocalIceInfo().getUfrag(), localIceInfo.getLocalIceInfo().getPwd());
          //默认offer有一个空的数据 用于交换数据
@@ -660,15 +659,6 @@
 
          void onRemoteMediaLinesParsed(Collection<MediaLineInfo> mediaLines);
 
-         /**
-          * 获取当前 WebRTC 节点实例的方法。
-          * <p>
-          * 此方法用于返回与接口实现相关联的 {@code WebrtcNode} 对象。
-          * 调用者可以通过获取的实例访问具体的 WebRTC 节点功能。
-          *
-          * @return 返回与当前接口实现对应的 {@code WebrtcNode} 实例。
-          */
-         WebrtcNode getWebrtcNode();
 
          /**
           * 此方法用于处理本地和远端的 ICE 信息。

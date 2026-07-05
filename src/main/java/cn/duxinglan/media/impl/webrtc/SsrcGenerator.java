@@ -1,8 +1,4 @@
-package cn.duxinglan.media.impl.webrtc;
-
-import java.security.SecureRandom;
-
-/**
+/*
  *
  * 版权所有 (c) 2025 www.duxinglan.cn
  * <p>
@@ -15,7 +11,12 @@ import java.security.SecureRandom;
  * 收费运维、收费技术支持等行为。
  * <p>
  * 详情请参阅项目根目录下的 LICENSE 文件。
- **/
+ */
+package cn.duxinglan.media.impl.webrtc;
+
+import java.security.SecureRandom;
+
+
 public final class SsrcGenerator {
 
     private static final SecureRandom RANDOM = new SecureRandom();

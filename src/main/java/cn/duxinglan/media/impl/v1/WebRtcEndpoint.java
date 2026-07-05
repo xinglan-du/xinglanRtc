@@ -20,7 +20,6 @@
  import cn.duxinglan.media.core.signaling.SignalingConnection;
  import cn.duxinglan.media.impl.TransportContext;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
- import cn.duxinglan.media.impl.webrtc.WebrtcNode;
  import cn.duxinglan.media.impl.webrtc.WebrtcNodeDataType;
  import cn.duxinglan.media.impl.webrtc.WebrtcProcessor;
  import cn.duxinglan.media.module.CacheModel;
@@ -91,7 +90,6 @@
      @Override
      public void handleSignal(Object msg) {
          WebrtcNodeData webrtcNodeData = objectMapper.convertValue(msg, WebrtcNodeData.class);
-
          switch (webrtcNodeData.type()) {
              case NODE_OFFER:
              case NODE_ANSWER:
@@ -128,10 +126,6 @@
 
      }
 
-     @Override
-     public WebrtcNode getWebrtcNode() {
-         return null;
-     }
 
      @Override
      public void onIceInfo(IceInfo localIceInfo, IceInfo remoteIceInfo) {

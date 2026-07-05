@@ -1,6 +1,5 @@
 package cn.duxinglan.media.transport.nio.webrtc.handler.ice;
 
-import cn.duxinglan.media.core.IMediaNode;
 import cn.duxinglan.sdp.entity.IceInfo;
 import lombok.Getter;
 import lombok.Setter;
@@ -35,9 +34,6 @@ public class LocalIceInfo {
     @Getter
     private IceInfo remoteIceInfo;
 
-    @Setter
-    @Getter
-    private IMediaNode mediaNode;
 
     public LocalIceInfo() {
         this.localIceInfo = IceInfo.defaultIceInfo();
