@@ -252,13 +252,13 @@ public class WebrtcMediaProducer implements IProducer, IMediaControl {
         receiverReportRtcpPacket.setSsrc(1);
         ReceiverReportBlock receiverReportBlock = new ReceiverReportBlock();
         receiverReportBlock.setSourceSsrc(mainSsrc);
-        receiverReportBlock.setFractionLost(snapshot.getFractionLost());
-        receiverReportBlock.setLost(snapshot.getCumulativeLost());
-        receiverReportBlock.setExtHighestSeq(snapshot.getExtendedMaxSeq());
+        receiverReportBlock.setFractionLost(snapshot.fractionLost());
+        receiverReportBlock.setLost(snapshot.cumulativeLost());
+        receiverReportBlock.setExtHighestSeq(snapshot.extendedMaxSeq());
         receiverReportBlock.setCycles(0);
-        receiverReportBlock.setJitter(snapshot.getJitter());
-        receiverReportBlock.setLsr(snapshot.getLsr());
-        receiverReportBlock.setDlsr(snapshot.getDlsr());
+        receiverReportBlock.setJitter(snapshot.jitter());
+        receiverReportBlock.setLsr(snapshot.lsr());
+        receiverReportBlock.setDlsr(snapshot.dlsr());
         receiverReportBlock.setDelaySeconds(0);
         receiverReportRtcpPacket.addReceiverReportBlock(receiverReportBlock);
 

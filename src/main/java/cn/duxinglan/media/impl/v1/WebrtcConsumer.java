@@ -16,14 +16,18 @@
 
  import cn.duxinglan.media.core.consumer.Consumer;
  import cn.duxinglan.media.core.stream.MediaStreamControl;
+ import cn.duxinglan.media.impl.v1.stats.out.OutboundRtpStreamStats;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
- import cn.duxinglan.media.protocol.rtcp.PsFbRtcpPacket;
- import cn.duxinglan.media.protocol.rtcp.RtcpPacket;
- import cn.duxinglan.media.protocol.rtcp.RtcpPayloadType;
+ import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
+ import cn.duxinglan.media.protocol.rtcp.*;
  import cn.duxinglan.media.protocol.rtp.RtpPacket;
+ import cn.duxinglan.sdp.entity.ssrc.SSRC;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import lombok.Getter;
  import lombok.extern.slf4j.Slf4j;
+
+ import java.util.Map;
+ import java.util.concurrent.ConcurrentHashMap;
 
  @Slf4j
  public class WebrtcConsumer implements Consumer {
@@ -44,6 +48,8 @@
      private final ConsumerEvent consumerEvent;
 
      private MediaStreamControl mediaStreamControl;
+
+     private final Map<Long, OutboundRtpStreamStats> outboundRtpStream = new ConcurrentHashMap<>();
 
      public WebrtcConsumer(MediaInfoType mediaInfoType,
                            String mediaId,
@@ -73,6 +79,10 @@
          rtpPacket.setTimestamp(packet.getTimestamp());
          rtpPacket.setSsrc(ssrcs[0]);
          rtpPacket.setPayload(packet.getPayload().slice());
+
+
+         OutboundRtpStreamStats outboundRtpStreamStats = outboundRtpStream.computeIfAbsent(rtpPacket.getSsrc(), ssrc -> new OutboundRtpStreamStats(ssrc, info.getRtpPayloads()));
+         outboundRtpStreamStats.onRtpPacket(rtpPacket);
          consumerEvent.onConsumerRtpPacket(rtpPacket);
      }
 
@@ -91,5 +101,57 @@
              }
          }
 
+     }
+
+     @Override
+     public RtcpPacket[] generatedRtcp() {
+         if (outboundRtpStream.isEmpty()) {
+             return null;
+         }
+         Long mainSsrc = getMainSsrc();
+         OutboundRtpStreamStats outboundRtpStreamStats = outboundRtpStream.get(mainSsrc);
+         SenderReportSnapshot senderReportSnapshot = outboundRtpStreamStats.generatedSenderReportSnapshot();
+         SenderReportRtcpPacket senderReportRtcpPacket = new SenderReportRtcpPacket();
+         senderReportRtcpPacket.setVersion((byte) 2);
+         senderReportRtcpPacket.setPadding((byte) 0);
+         senderReportRtcpPacket.setRc(0);
+         senderReportRtcpPacket.setPayloadType(RtcpPayloadType.SENDER_REPORT.value); // SR
+         senderReportRtcpPacket.setLength((28 / 4) - 1);
+         senderReportRtcpPacket.setSsrc(mainSsrc);
+
+         senderReportRtcpPacket.setNtpSec((senderReportSnapshot.ntp64() >> 32));
+         senderReportRtcpPacket.setNtpFrac(senderReportSnapshot.ntp64() & 0xFFFFFFFFL);
+         senderReportRtcpPacket.setRtpTimestamp(senderReportSnapshot.rtpTimestamp());
+         senderReportRtcpPacket.setSenderPacketCount(senderReportSnapshot.senderPacketCount());
+         senderReportRtcpPacket.setSenderOctetCount(senderReportSnapshot.senderOctetCount());
+
+         //SDES
+         SdesRtcpPacket sdesRtcpPacket = generatedSdes();
+
+
+         return new RtcpPacket[]{senderReportRtcpPacket, sdesRtcpPacket};
+     }
+
+     private Long getMainSsrc() {
+         return ssrcs[0];
+     }
+
+
+     public SdesRtcpPacket generatedSdes() {
+         Long mainSsrc = getMainSsrc();
+         SSRC ssrc = info.getSsrcMap().get(mainSsrc);
+         String cname = ssrc.getCname();
+         SdesRtcpPacket sdesRtcpPacket = new SdesRtcpPacket();
+         sdesRtcpPacket.setVersion((byte) 2);
+         sdesRtcpPacket.setPadding((byte) 0);
+         sdesRtcpPacket.setSc((byte) 1);
+         sdesRtcpPacket.setPayloadType(RtcpPayloadType.SDES.value);
+         //TODO 这里要注意 需要动态计算
+         sdesRtcpPacket.setLength((28 / 4) - 1);
+         SdesChunk chunk = new SdesChunk(mainSsrc);
+         CnameSdesItem cnameItem = new CnameSdesItem(cname);
+         chunk.addItem(cnameItem);
+         sdesRtcpPacket.addChunk(chunk);
+         return sdesRtcpPacket;
      }
  }

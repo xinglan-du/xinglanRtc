@@ -13,31 +13,22 @@
   */
 package cn.duxinglan.media.impl.webrtc.rtcp;
 
-import lombok.Getter;
 
+ /**
+  * 表示 RTCP 接收报告（Receiver Report）的快照。
+  *
+  * Receiver Report 是 RTCP 协议的一部分，用于统计和报告 RTP 会话中接收数据的质量指标。
+  * 该类是不可变的记录类型，用于存储一个接收报告快照的核心统计信息。
+  *
+  * 属性说明:
+  * - fractionLost: 丢包比例，表示接收的数据包中丢失的数据包占比（以 255 为单位，即 1 表示约 0.39%）。
+  * - cumulativeLost: 累计丢失数据包的数量。
+  * - extendedMaxSeq: 扩展的最大序列号，包含回绕周期的计算。
+  * - jitter: 接收数据的抖动，用于衡量数据包之间到达时间的变化程度。
+  * - lsr: 上一个 Sender Report 的时间戳值（32 位 NTP 中间位格式）。
+  * - dlsr: 延迟自上一次 Sender Report 的时间间隔（以 1/65536 秒为单位）。
+  */
+ public record ReceiverReportSnapshot(int fractionLost, long cumulativeLost, long extendedMaxSeq, long jitter, long lsr,
+                                      long dlsr) {
 
-@Getter
-public class ReceiverReportSnapshot {
-
-    private final int fractionLost;      // 8bit
-    private final long cumulativeLost;   // 24bit signed
-    private final long extendedMaxSeq;   // 32bit
-    private final long jitter;            // 32bit
-    private final long lsr;               // 32bit
-    private final long dlsr;              // 32bit
-
-    public ReceiverReportSnapshot(int fractionLost,
-                                  long cumulativeLost,
-                                  long extendedMaxSeq,
-                                  long jitter,
-                                  long lsr,
-                                  long dlsr) {
-        this.fractionLost = fractionLost;
-        this.cumulativeLost = cumulativeLost;
-        this.extendedMaxSeq = extendedMaxSeq;
-        this.jitter = jitter;
-        this.lsr = lsr;
-        this.dlsr = dlsr;
-    }
-
-}
+ }

@@ -114,6 +114,8 @@
          ByteBuf decryptByteBuf = channelContext.allocateByteBuf(totalLength);
          rtcpProcessor.sendProcess(rtcpPackets, decryptByteBuf);
 
+//         log.info("发送的rtcp包数据：{}", ByteBufUtil.hexDump(decryptByteBuf));
+
          SRtcpContext sRtcpContext = srtpContextFactory.getServerSRtcpContext(SRtcpUtils.getSsrc(decryptByteBuf));
 
 

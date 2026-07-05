@@ -130,21 +130,30 @@
      private final Timer timer;
 
 
-     private final TimerTask timerTask = new TimerTask() {
+     private final TimerTask receiverReportTimerTask = new TimerTask() {
          @Override
          public void run() {
              //执行发送SR/RR消息
-             log.debug("定时调度执行SR/RR的发送命令,当前对象地址:{}", WebrtcSession.this);
-             sendRTCP();
+             log.debug("定时调度执行RR的发送命令,当前对象地址:{}", WebrtcSession.this);
+             sendReceiverReport();
+         }
+     };
+
+     private final TimerTask sendSenderTimerTask = new TimerTask() {
+         @Override
+         public void run() {
+             //执行发送SR/RR消息
+             log.debug("定时调度执行SR的发送命令,当前对象地址:{}", WebrtcSession.this);
+             sendSenderReport();
          }
      };
 
 
-     private void sendRTCP() {
+     private void sendReceiverReport() {
+         List<RtcpPacket> rtcpPackets = new ArrayList<>();
          //对于服务器生产者是接受数据的发送RR
          Collection<Producer> uniqueProducers = new HashSet<>(producers.values());
 
-         List<RtcpPacket> rtcpPackets = new ArrayList<>();
          for (Producer value : uniqueProducers) {
              RtcpPacket rtcpPacket = value.generatedRtcp();
              if (rtcpPacket != null) {
@@ -152,9 +161,26 @@
              }
          }
 
-         //对于服务器消费者是发送数据的发送SR
          if (!rtcpPackets.isEmpty()) {
-             if (channelContext != null){
+             if (channelContext != null) {
+                 channelContext.send(new RtcpGroupPacket(rtcpPackets.toArray(new RtcpPacket[]{})));
+             }
+         }
+     }
+
+     private void sendSenderReport() {
+         Collection<Consumer> uniqueConsumers = new HashSet<>(consumers.values());
+         List<RtcpPacket> rtcpPackets = new ArrayList<>();
+         for (Consumer uniqueConsumer : uniqueConsumers) {
+             RtcpPacket[] rtcpPacket = uniqueConsumer.generatedRtcp();
+             if (rtcpPacket != null) {
+                 rtcpPackets.addAll(Arrays.asList(rtcpPacket));
+             }
+         }
+
+
+         if (!rtcpPackets.isEmpty()) {
+             if (channelContext != null) {
                  channelContext.send(new RtcpGroupPacket(rtcpPackets.toArray(new RtcpPacket[]{})));
              }
          }
@@ -165,7 +191,8 @@
          this.sessionEvent = sessionEvent;
          timer = new Timer();
          //每秒执行一次sr或rr的反馈报告
-         timer.schedule(timerTask, 3000, 1000);
+         timer.schedule(receiverReportTimerTask, 2000, 1000);
+         timer.schedule(sendSenderTimerTask, 3000, 1000);
 
      }
 

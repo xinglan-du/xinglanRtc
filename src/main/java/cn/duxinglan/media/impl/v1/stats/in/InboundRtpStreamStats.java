@@ -11,9 +11,10 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.v1.stats;
+ package cn.duxinglan.media.impl.v1.stats.in;
 
 
+ import cn.duxinglan.media.impl.v1.stats.*;
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
  import cn.duxinglan.media.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.protocol.rtcp.SenderReportRtcpPacket;
@@ -46,16 +47,20 @@
          this.rtpPayloads = rtpPayloads;
      }
 
+     /**
+      * 处理接收到的 RTCP 发送者报告 (Sender Report) 数据包。
+      *
+      * @param sr 表示发送者报告 (Sender Report) 的 RTCP 数据包对象。
+      *           包含发送端的统计信息和时间戳，用于网络质量监控和多媒体数据同步。
+      */
      public void onSenderReport(SenderReportRtcpPacket sr) {
          log.debug("接收到一个sr");
          senderReportInfo.onSrInfo(sr);
      }
 
      public void onRtpPacket(ChannelInRtpPacket ch) {
-
          InboundPacket inbound = ch.getInboundPacket();
          RtpPacket rtp = ch.getRtpPacket();
-
          long nowNs = System.nanoTime();
 
          bitrateTracker.onPacket(nowNs, inbound.getPacketLength());
@@ -81,7 +86,18 @@
                  '}';
      }
 
-     public ReceiverReportSnapshot onGeneratedReceiverReport() {
+     /**
+      * 生成接收报告的快照，包括丢包信息、最大序列号、抖动及相应时间戳信息。
+      *
+      * @return ReceiverReportSnapshot 包含接收报告信息的快照实例：
+      *         - fractionLost: 丢包率（百分比）。
+      *         - cumulativeLost: 累计丢包数。
+      *         - extendedMaxSeq: 接收的扩展最大序列号。
+      *         - jitter: 抖动值。
+      *         - lsr: 最后发送报告的时间戳。
+      *         - dlsr: 从最后发送报告到当前的延迟时间。
+      */
+     public ReceiverReportSnapshot generatedReceiverReport() {
 
          SequenceTracker.SequenceReportSnapshot sequence =
                  sequenceTracker.createReceiverReportSnapshot();

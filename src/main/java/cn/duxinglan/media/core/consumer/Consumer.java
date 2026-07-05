@@ -17,6 +17,7 @@
  import cn.duxinglan.media.core.stream.MediaSink;
  import cn.duxinglan.media.protocol.rtcp.RtcpPacket;
  import cn.duxinglan.media.transport.udp.BasePacket;
+ import org.jspecify.annotations.Nullable;
 
  /**
   * 表示一个消费者接口，该接口继承自 {@code MediaSink}，用于处理媒体数据的接收和消费。
@@ -32,6 +33,8 @@
       *                   用于支持实时音视频的统计与控制。
       */
      void onRtcpPacket(RtcpPacket rtcpPacket);
+
+     @Nullable RtcpPacket[] generatedRtcp();
 
      /**
       * ConsumerEvent 接口定义了消费者事件的回调方法，用于处理接收到的 RTP 数据包。

@@ -16,7 +16,7 @@
 
  import cn.duxinglan.media.core.producer.Producer;
  import cn.duxinglan.media.core.stream.MediaSink;
- import cn.duxinglan.media.impl.v1.stats.InboundRtpStreamStats;
+ import cn.duxinglan.media.impl.v1.stats.in.InboundRtpStreamStats;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
  import cn.duxinglan.media.protocol.ChannelInRtpPacket;
@@ -103,7 +103,7 @@
              return null;
          }
 
-         ReceiverReportSnapshot snapshot = inboundRtpStreamStats.onGeneratedReceiverReport();
+         ReceiverReportSnapshot snapshot = inboundRtpStreamStats.generatedReceiverReport();
          ReceiverReportRtcpPacket receiverReportRtcpPacket = new ReceiverReportRtcpPacket();
          receiverReportRtcpPacket.setVersion((byte) 2);
          receiverReportRtcpPacket.setPadding((byte) 0);
@@ -113,13 +113,13 @@
          receiverReportRtcpPacket.setSsrc(1);
          ReceiverReportBlock receiverReportBlock = new ReceiverReportBlock();
          receiverReportBlock.setSourceSsrc(mainSsrc);
-         receiverReportBlock.setFractionLost(snapshot.getFractionLost());
-         receiverReportBlock.setLost(snapshot.getCumulativeLost());
-         receiverReportBlock.setExtHighestSeq(snapshot.getExtendedMaxSeq());
+         receiverReportBlock.setFractionLost(snapshot.fractionLost());
+         receiverReportBlock.setLost(snapshot.cumulativeLost());
+         receiverReportBlock.setExtHighestSeq(snapshot.extendedMaxSeq());
          receiverReportBlock.setCycles(0);
-         receiverReportBlock.setJitter(snapshot.getJitter());
-         receiverReportBlock.setLsr(snapshot.getLsr());
-         receiverReportBlock.setDlsr(snapshot.getDlsr());
+         receiverReportBlock.setJitter(snapshot.jitter());
+         receiverReportBlock.setLsr(snapshot.lsr());
+         receiverReportBlock.setDlsr(snapshot.dlsr());
          receiverReportBlock.setDelaySeconds(0);
          receiverReportRtcpPacket.addReceiverReportBlock(receiverReportBlock);
          return receiverReportRtcpPacket;

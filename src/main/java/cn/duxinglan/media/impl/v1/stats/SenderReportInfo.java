@@ -16,7 +16,9 @@
 
  import cn.duxinglan.media.protocol.rtcp.SenderReportRtcpPacket;
  import lombok.Getter;
+ import lombok.extern.slf4j.Slf4j;
 
+ @Slf4j
  @Getter
  public class SenderReportInfo {
 
@@ -62,6 +64,8 @@
          // 组装 64 位 NTP 时间戳
          this.ntp64 = ((senderReportRtcpPacket.getNtpSec() & 0xFFFFFFFFL) << 32)
                  | (senderReportRtcpPacket.getNtpFrac() & 0xFFFFFFFFL);
+//         log.info("接收sec:{},接收frac:{},接受时间：{}", senderReportRtcpPacket.getNtpSec(), senderReportRtcpPacket.getNtpFrac(), ntp64);
+
 
          this.arrivalNs = System.nanoTime();               // SR 到达时刻（单调时钟）
          this.rtpTimestamp = senderReportRtcpPacket.getRtpTimestamp();

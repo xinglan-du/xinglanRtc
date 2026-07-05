@@ -18,7 +18,6 @@ import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
 import java.net.InetSocketAddress;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.PriorityQueue;
@@ -187,7 +186,7 @@ public class WebrtcMediaConsumer implements IConsumer {
      * @param nowNs 当前的系统时间戳（单位为纳秒），用于计算 NTP 时间戳。
      * @return 构建完成的 SenderReportRtcpPacket 对象。
      */
-    public SenderReportRtcpPacket buildSenderReportRtcpPacket(long nowNs) {
+    /*public SenderReportRtcpPacket buildSenderReportRtcpPacket(long nowNs) {
         SenderReportRtcpPacket senderReportRtcpPacket = new SenderReportRtcpPacket();
         senderReportRtcpPacket.setVersion((byte) 2);
         senderReportRtcpPacket.setPadding((byte) 0);
@@ -213,7 +212,7 @@ public class WebrtcMediaConsumer implements IConsumer {
         senderReportRtcpPacket.setReportBlocks(Collections.emptyList());
 
         return senderReportRtcpPacket;
-    }
+    }*/
 
     @Override
     public void onRtcpPacket(RtcpPacket packet, InetSocketAddress remoteAddress) {
