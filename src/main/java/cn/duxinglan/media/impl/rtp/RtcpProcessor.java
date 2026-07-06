@@ -83,7 +83,7 @@
          if (psFbRtcpPacket.getFirEntry() != null) {
              FirEntry firEntry = psFbRtcpPacket.getFirEntry();
              byteBuf.writeInt((int) (firEntry.getSsrc() & 0xFFFFFFFFL));
-             byteBuf.writeByte((int) firEntry.getSeqNr());
+             byteBuf.writeByte(firEntry.getSeqNr());
              byteBuf.writeMedium(firEntry.getReserved());
              return;
          }

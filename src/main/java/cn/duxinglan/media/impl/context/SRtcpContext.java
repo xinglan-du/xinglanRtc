@@ -115,35 +115,6 @@
      }
 
 
-     /**
-      * 使用指定的缓冲区加密或解密数据，并返回处理的字节数。
-      *
-      * @param buffer 输入和输出的共享缓冲区，包含待处理的数据。
-      * @param off    数据处理起始位置的偏移量。
-      * @param length 要处理的数据长度（字节数）。
-      * @return 处理的字节数。
-      * @throws InvalidAlgorithmParameterException 如果提供的算法参数无效。
-      * @throws InvalidKeyException                如果提供的密钥无效。
-      * @throws ShortBufferException               如果输出缓冲区长度不足以存储结果。
-      * @throws IllegalBlockSizeException          如果处理的数据块大小无效。
-      * @throws BadPaddingException                如果数据未正确填充。
-      */
-     public int calculationPayload(ByteBuffer buffer, int off, int length) throws InvalidAlgorithmParameterException, InvalidKeyException, ShortBufferException, IllegalBlockSizeException, BadPaddingException {
-         int index = sentIndex;
-         byte[] iv = calculationIV(index, kdf.getSaltKey());
-         cipher.init(this.opmode, this.spec, new IvParameterSpec(iv));
-
-         ByteBuffer input = buffer.duplicate();
-         ByteBuffer output = buffer.duplicate();
-
-         input.position(off);
-         input.limit(off + length);
-
-         output.position(off);
-         output.limit(off + length);
-         return cipher.doFinal(input, output);
-     }
-
      public void addSentIndex() {
          sentIndex++;
          sentIndex &= ~0x80000000;

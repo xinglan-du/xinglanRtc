@@ -74,7 +74,7 @@
          RtpPacket rtpPacket = channelInRtpPacket.getRtpPacket();
          InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(rtpPacket.getSsrc(), aLong -> new InboundRtpStreamStats(aLong, info.getRtpPayloads()));
          inboundRtpStreamStats.onRtpPacket(channelInRtpPacket);
-         rtpPacket = rtcToMainPacket(rtpPacket);
+         rtcToMainPacket(rtpPacket);
          for (MediaSink sink : sinks) {
              sink.onRtpPacket(rtpPacket);
          }

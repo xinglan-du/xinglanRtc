@@ -132,7 +132,7 @@
      public SrtpContextFactory() {
      }
 
-     public SrtpContextFactory(SrtpProfilesType srtpProfilesType, byte[] keyingMaterial) throws NoSuchPaddingException, NoSuchAlgorithmException {
+     public SrtpContextFactory(SrtpProfilesType srtpProfilesType, byte[] keyingMaterial) {
          setKeyingMaterial(srtpProfilesType, keyingMaterial);
      }
 
@@ -146,7 +146,7 @@
       *                         客户端盐值、服务器盐值。
       *                         长度根据 SRTP 配置类型动态确定。
       */
-     public void setKeyingMaterial(SrtpProfilesType srtpProfilesType, byte[] keyingMaterial) throws NoSuchPaddingException, NoSuchAlgorithmException {
+     public void setKeyingMaterial(SrtpProfilesType srtpProfilesType, byte[] keyingMaterial) {
          this.srtpProfilesType = srtpProfilesType;
          int keyLen = this.srtpProfilesType.encKeyLength;
          int saltLen = this.srtpProfilesType.saltKeyLength;
@@ -165,10 +165,8 @@
       *
       * @param masterKey  客户端加密的主密钥，作为对称加密的核心密钥。
       * @param masterSalt 客户端加密的主盐值，用于密钥派生和增加随机性。
-      * @throws NoSuchPaddingException   如果初始化加密时指定的填充机制不可用。
-      * @throws NoSuchAlgorithmException 如果指定的加密算法在环境中不可用。
       */
-     public void setClientCipher(byte[] masterKey, byte[] masterSalt) throws NoSuchPaddingException, NoSuchAlgorithmException {
+     public void setClientCipher(byte[] masterKey, byte[] masterSalt) {
          this.clientMasterKey = masterKey;
          this.clientMasterSalt = masterSalt;
      }
@@ -180,10 +178,8 @@
       *
       * @param masterKey  服务器加密的主密钥，作为对称加密的核心密钥。
       * @param masterSalt 服务器加密的主盐值，用于密钥派生和增加随机性。
-      * @throws NoSuchPaddingException   如果初始化加密时指定的填充机制不可用。
-      * @throws NoSuchAlgorithmException 如果指定的加密算法在环境中不可用。
       */
-     public void setServerCipher(byte[] masterKey, byte[] masterSalt) throws NoSuchPaddingException, NoSuchAlgorithmException {
+     public void setServerCipher(byte[] masterKey, byte[] masterSalt) {
          this.serverMasterKey = masterKey;
          this.serverMasterSalt = masterSalt;
      }

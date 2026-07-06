@@ -206,7 +206,7 @@
      public void onRtpPacket(ChannelInRtpPacket rtpPacket) {
          log.debug("接收到rtp包，当前对象地址:{}", this);
          long ssrc = rtpPacket.getRtpPacket().getSsrc();
-         producers.computeIfPresent(ssrc, (key, producer) -> {
+         producers.computeIfPresent(ssrc, (_, producer) -> {
              producer.onRtpPacket(rtpPacket);
              return producer;
          });
@@ -220,12 +220,8 @@
              long ssrc = 0;
              switch (rtcpPacket) {
                  case SenderReportRtcpPacket senderReportRtcpPacket -> ssrc = senderReportRtcpPacket.getSsrc();
-                 case PsFbRtcpPacket psFbRtcpPacket -> {
-                     ssrc = psFbRtcpPacket.getMediaSsrc();
-                 }
-                 default -> {
-                     log.debug("未实现的rtcp处理:{}", rtcpPacket);
-                 }
+                 case PsFbRtcpPacket psFbRtcpPacket -> ssrc = psFbRtcpPacket.getMediaSsrc();
+                 default -> log.debug("未实现的rtcp处理:{}", rtcpPacket);
              }
              if (producers.containsKey(ssrc)) {
                  producers.get(ssrc).onRtcpPacket(rtcpPacket);

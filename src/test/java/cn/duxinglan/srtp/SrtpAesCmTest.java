@@ -1,13 +1,9 @@
 package cn.duxinglan.srtp;
 
-import cn.duxinglan.media.impl.dtls.SrtpProfilesType;
-import cn.duxinglan.media.impl.protocol.rtcp.RtcpPacket;
-import cn.duxinglan.media.impl.protocol.rtcp.RtcpPayloadType;
-import cn.duxinglan.media.impl.protocol.rtcp.SenderReportRtcpPacket;
-import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
 import cn.duxinglan.media.impl.context.SRtcpContext;
 import cn.duxinglan.media.impl.context.SRtpContext;
 import cn.duxinglan.media.impl.context.SrtpContextFactory;
+import cn.duxinglan.media.impl.dtls.SrtpProfilesType;
 import cn.duxinglan.media.util.ByteUtils;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
@@ -73,7 +69,7 @@ public class SrtpAesCmTest {
                     "abababababababab" +
                     "abababababababab");
 
-    private SrtpProfilesType srtpProfilesType = SrtpProfilesType.SRTP_AES128_CM_HMAC_SHA1_80;
+    private final SrtpProfilesType srtpProfilesType = SrtpProfilesType.SRTP_AES128_CM_HMAC_SHA1_80;
 
     private final long ssrc = 0xcafebabeL;
 
@@ -211,59 +207,6 @@ public class SrtpAesCmTest {
         ByteBuf buffer = Unpooled.buffer(byteBuf.readableBytes());
         srtpContext.encrypt(byteBuf,buffer);
         return buffer;
-    }
-
-
-    private RtcpPacket conversionRtcpPacket() {
-        ByteBuf byteBuf = Unpooled.wrappedBuffer(rtcp_plaintext);
-        byte versionAndPaddingAndRc = byteBuf.readByte();
-        byte version = (byte) (versionAndPaddingAndRc >> 6 & 0x03);
-        byte padding = (byte) ((versionAndPaddingAndRc >> 5) & 0x01);
-        byte countOrFmt = (byte) (versionAndPaddingAndRc & 0x1F);
-        int payloadType = byteBuf.readUnsignedByte();
-        int length = byteBuf.readShort();
-        int packetLength = (length + 1) * 4;
-        ByteBuf packetBody = byteBuf.readSlice(packetLength - 4);
-        RtcpPayloadType rtcpPayloadType = RtcpPayloadType.fromValue(payloadType);
-        long ssrc = packetBody.readUnsignedInt();
-        long ntpSeconds = packetBody.readUnsignedInt();
-        long ntpFraction = packetBody.readUnsignedInt();
-        long rtpTime = packetBody.readUnsignedInt();
-        long senderPacketCount = packetBody.readUnsignedInt();
-        long senderOctetCount = packetBody.readUnsignedInt();
-        SenderReportRtcpPacket senderReportRtcpPacket = new SenderReportRtcpPacket();
-        senderReportRtcpPacket.setVersion(version);
-        senderReportRtcpPacket.setPadding(padding);
-        senderReportRtcpPacket.setRc(countOrFmt);
-        senderReportRtcpPacket.setPayloadType(payloadType);
-        senderReportRtcpPacket.setLength(length);
-        senderReportRtcpPacket.setSsrc(ssrc);
-        senderReportRtcpPacket.setNtpSec(ntpSeconds);
-        senderReportRtcpPacket.setNtpFrac(ntpFraction);
-        senderReportRtcpPacket.setRtpTimestamp(rtpTime);
-        senderReportRtcpPacket.setSenderPacketCount(senderPacketCount);
-        senderReportRtcpPacket.setSenderOctetCount(senderOctetCount);
-
-
-        return senderReportRtcpPacket;
-    }
-
-    private RtpPacket conversionRtpPacket() {
-        ByteBuf byteBuf = Unpooled.wrappedBuffer(rtp_plaintext);
-        RtpPacket rtpPacket = new RtpPacket();
-        byte one = byteBuf.readByte();
-        rtpPacket.setVersion((byte) ((one >> 6) & 0x03));
-        rtpPacket.setPadding((byte) ((one >> 5) & 0x01));
-        rtpPacket.setExtension((byte) ((one >> 4) & 0x01));
-        rtpPacket.setCsrcCount((byte) (one & 0x0F));
-        byte two = byteBuf.readByte();
-        rtpPacket.setMarker((byte) ((two >> 7) & 0x01));
-        rtpPacket.setPayloadType((byte) (two & 0x7f));
-        rtpPacket.setSequenceNumber(byteBuf.readShort());
-        rtpPacket.setTimestamp(byteBuf.readUnsignedInt());
-        rtpPacket.setSsrc(byteBuf.readInt());
-        rtpPacket.setPayload(byteBuf.readSlice(byteBuf.readableBytes() - srtpProfilesType.rtpAuthTagLength));
-        return rtpPacket;
     }
 
 

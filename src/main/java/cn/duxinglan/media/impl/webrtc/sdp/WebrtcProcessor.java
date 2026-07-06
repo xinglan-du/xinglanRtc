@@ -127,7 +127,7 @@
 
      private boolean isUpdateMediaLine = false;
 
-     public WebrtcProcessor(DTLSKeyMaterial keyMaterial, IWebrtcProcessorEvent webrtcProcessorEvent) throws Exception {
+     public WebrtcProcessor(DTLSKeyMaterial keyMaterial, IWebrtcProcessorEvent webrtcProcessorEvent) {
          this.keyMaterial = keyMaterial;
          this.webrtcProcessorEvent = webrtcProcessorEvent;
          this.localIceInfo = new LocalIceInfo();
@@ -366,7 +366,7 @@
 
 
      public MediaLineInfo onAddSendMediaLineInfo(MediaInfoType type, MediaLineInfo.Info info) {
-         MediaLineInfo mediaLineInfo = null;
+         MediaLineInfo mediaLineInfo;
          synchronized (lock) {
              mediaLineInfo = new MediaLineInfo(type, getMid(), true, false);
              mediaLineInfo.setSendInfo(info);
