@@ -41,7 +41,7 @@
       * 该接口通常用于实时音视频通信场景中，作为一种机制让实现者可以对接收到的
       * 媒体数据进行自定义处理或分析。
       */
-     public interface ConsumerEvent {
+     interface ConsumerEvent {
 
          /**
           * 当接收到消费者的 RTP 数据包时触发的回调方法。

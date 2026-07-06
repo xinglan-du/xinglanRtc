@@ -53,9 +53,9 @@
 
      private final Cipher cipher;
 
-     private int opmode;
+     private final int opmode;
 
-     private SecretKeySpec spec;
+     private final SecretKeySpec spec;
 
      @Getter
      private final SrtpKeyDerivationFunction kdf;
