@@ -16,7 +16,6 @@ package cn.duxinglan.media.service;
 
 import cn.duxinglan.media.config.WebrtcConfig;
 import cn.duxinglan.media.core.ChannelContext;
-import cn.duxinglan.media.core.endpoint.Endpoint;
 import cn.duxinglan.media.core.endpoint.EndpointFactory;
 import cn.duxinglan.media.core.signaling.ISignalingChannelEvent;
 import cn.duxinglan.media.core.signaling.ProtocolType;
@@ -46,7 +45,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.function.Supplier;
 
 
 @Slf4j
@@ -85,19 +83,16 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         this.channelHandler = new ChannelHandlerImpl(this.udpChannel, executor);
 
         //注册webrtc的端点处理
-        EndpointFactory.getInstance().registerEndpointCreator(ProtocolType.WEBRTC, new Supplier<Endpoint>() {
-            @Override
-            public Endpoint get() {
-                try {
-                    RoomService instance = RoomService.getInstance();
-                    WebRtcEndpoint webRtcEndpoint = new WebRtcEndpoint(WebrtcService.this);
-                    instance.addEndpoint(webRtcEndpoint);
+        EndpointFactory.getInstance().registerEndpointCreator(ProtocolType.WEBRTC, () -> {
+            try {
+                RoomService instance = RoomService.getInstance();
+                WebRtcEndpoint webRtcEndpoint = new WebRtcEndpoint(WebrtcService.this);
+                instance.addEndpoint(webRtcEndpoint);
 
-                    return webRtcEndpoint;
-                } catch (Exception e) {
-                    log.error(e.getMessage(), e);
-                    return null;
-                }
+                return webRtcEndpoint;
+            } catch (Exception e) {
+                log.error(e.getMessage(), e);
+                return null;
             }
         });
 

@@ -19,11 +19,35 @@
 
  import java.net.InetSocketAddress;
 
+ /**
+  * ChannelContext 接口表示一个通道上下文，通过该接口可以获取远程地址、
+  * 发送数据包以及分配网络通信缓冲区。
+  * 它被设计为与网络通信相关组件交互的桥梁，提供了基本的通道管理功能。
+  *
+  * 核心功能包括：
+  * - 获取远程地址：提供与此通道相关联的远端网络地址信息。
+  * - 数据发送：支持通过该通道发送 BasePacket 类型的数据包。
+  * - 缓冲区分配：允许动态分配用于存储或传输数据的 ByteBuf 实例。
+  */
  public interface ChannelContext {
 
-
+     /**
+      * 获取与当前通道关联的远程地址。
+      * 该方法返回一个包含 IP 和端口的 InetSocketAddress 实例，
+      * 用于标识远程端点的网络地址。
+      *
+      * @return 表示远程地址的 InetSocketAddress 实例。
+      *         如果通道未关联任何远程地址，可能返回 null。
+      */
      InetSocketAddress getRemoteAddress();
 
+     /**
+      * 通过通道上下文发送一个数据包。
+      * 该方法用于将指定的 BasePacket 实例发送到与当前通道关联的目标网络地址。
+      *
+      * @param packet 要发送的 BasePacket 实例，表示需要通过网络传输的数据包。
+      *               数据包的具体实现需要符合 BasePacket 接口规范。
+      */
      void send(BasePacket packet);
 
 
@@ -36,5 +60,11 @@
       */
      ByteBuf allocateByteBuf(int length);
 
+     /**
+      * 分配一个默认容量的 {@code ByteBuf} 实例。
+      * 该方法用于为网络通信动态提供缓冲区支持，特别是在数据包的解密、加密或其他处理过程中。
+      *
+      * @return 分配的 {@code ByteBuf} 实例，可用于存储、解密或加密数据。
+      */
      ByteBuf allocateByteBuf();
  }

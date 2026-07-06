@@ -33,14 +33,25 @@
      void onAction(T context);
 
      /**
-      * 处理信令数据的核心方法。
-      * 用于解析、处理和响应特定类型的信令信息。
+      * 处理信令数据的方法。
+      * 此方法用于接收信令消息并根据信令类型对其进行处理。
       *
-      * @param signalingData 表示信令数据的对象，包含信令类型和相关信息。
+      * @param context       通道的上下文对象，表示当前信令通道的状态或相关信息，由实现者定义其具体类型。
+      * @param signalMessage 信令消息对象，包含信令类型和具体数据，用于指示具体的信令行为。
       */
-     void handleSignalingData(T context,SignalMessage signalMessage);
+     void handleSignalingData(T context, SignalMessage signalMessage);
 
+     /**
+      * 处理信令数据的方法。
+      * 此方法用于解析并处理信令信息，根据信令类型执行相应的操作。
+      *
+      * @param context       表示当前通道的上下文对象，包含信令通道的状态信息，由调用者提供。
+      * @param signalingData 信令数据对象，包含信令类型（SignalingType）和携带的数据（data），
+      *                      用于描述具体的信令行为及相关的附加数据。
+      */
      void handleSignalingData(T context, SignalingData signalingData);
+
+
      /**
       * 处理信令通道关闭事件的方法。
       * 当信令通道被关闭时触发此方法，用于执行相关的清理或回收操作。

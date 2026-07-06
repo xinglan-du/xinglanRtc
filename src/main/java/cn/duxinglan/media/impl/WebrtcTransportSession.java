@@ -68,16 +68,12 @@
          byte b = buf.getByte(buf.readerIndex());
          if ((b & 0xC0) == 0x80) {
              srtpProcessor.receiveProcess(data);
-             return;
          } else if (b >= 20 && b <= 63) {
              dtlsProcessor.receiveProcess(data);
-             return;
          } else if ((b & 0xC0) == 0) {
              iceProcessor.receiveProcess(data);
-             return;
          } else {
              log.warn("接收到到未知消息：{}", b);
-             return;
          }
 
 

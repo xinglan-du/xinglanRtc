@@ -328,11 +328,7 @@
          return Optional.of(stunMessage);
      }
 
-     /**
-      * 保留原始数据
-      *
-      * @param byteBuf
-      */
+
      private void setOriginalData(ByteBuf byteBuf) {
          this.byteBuf = byteBuf;
      }

@@ -103,7 +103,7 @@ public class SrtpAesCmTest {
         byte[] bytes = new byte[38];
         byteBuf.getBytes(0, bytes);
         assertArrayEquals(srtp_ciphertext, bytes);
-        log.info("加密后的数据：{}", ByteBufUtil.hexDump(byteBuf));
+        log.info("加密后的rtp数据：{}", ByteBufUtil.hexDump(byteBuf));
     }
 
 
@@ -149,7 +149,7 @@ public class SrtpAesCmTest {
     @Test
     public void sRtcpEncryptionTest() throws NoSuchPaddingException, NoSuchAlgorithmException, InvalidAlgorithmParameterException, ShortBufferException, IllegalBlockSizeException, BadPaddingException, InvalidKeyException {
         ByteBuf byteBuf = encryptRtcpPacket();
-        log.info("加密后的数据：{}", ByteBufUtil.hexDump(byteBuf));
+        log.info("加密后的RTCP数据：{}", ByteBufUtil.hexDump(byteBuf));
         assertArrayEquals(srtcp_ciphertext, byteBuf.array());
     }
 
