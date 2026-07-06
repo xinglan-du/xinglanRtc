@@ -27,7 +27,6 @@ import cn.duxinglan.media.impl.TransportContextLookup;
 import cn.duxinglan.media.impl.WebrtcTransportSession;
 import cn.duxinglan.media.impl.signaling.WsSignalingConnection;
 import cn.duxinglan.media.impl.webrtc.endpoint.WebRtcEndpoint;
-import cn.duxinglan.media.impl.signaling.data.SignalingData;
 import cn.duxinglan.media.impl.signaling.webrtc.WebsocketSignalingBootstrap;
 import cn.duxinglan.media.transport.udp.InboundPacket;
 import cn.duxinglan.media.transport.udp.OutboundPacket;
@@ -118,11 +117,6 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         if (wsSignalingConnection != null) {
             signalServer.onMessage(wsSignalingConnection, signalMessage);
         }
-    }
-
-    @Override
-    public void handleSignalingData(ChannelHandlerContext context, SignalingData signalingData) {
-
     }
 
 

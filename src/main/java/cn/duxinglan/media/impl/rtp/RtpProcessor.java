@@ -16,7 +16,6 @@
 
  import cn.duxinglan.media.core.MediaSession;
  import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
- import cn.duxinglan.media.impl.protocol.rtp.RtpFactory;
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.transport.udp.InboundPacket;
  import io.netty.buffer.ByteBuf;
@@ -33,7 +32,7 @@
      }
 
      public void receiveProcess(@NonNull InboundPacket data, ByteBuf decrypt) {
-         RtpPacket rtpPacket = RtpFactory.parseBytebufToRtpPacket(decrypt);
+         RtpPacket rtpPacket = parseBytebufToRtpPacket(decrypt);
          ChannelInRtpPacket channelInRtpPacket = new ChannelInRtpPacket();
          channelInRtpPacket.setRtpPacket(rtpPacket);
          channelInRtpPacket.setInboundPacket(data);
@@ -52,5 +51,58 @@
          ByteBuf payload = rtpPacket.getPayload().slice();
          buffer.writeBytes(payload);
 
+     }
+
+     /**
+      * 将给定的 {@link ByteBuf} 对象解析为一个 {@link RtpPacket} 对象。
+      * 该方法从输入的字节缓冲区中读取数据，提取 RTP 报文的各个字段，并构造一个 {@link RtpPacket} 对象。
+      * 如果 RTP 数据包包含扩展字段或 CSRC 列表，会抛出 {@link UnsupportedOperationException} 异常，因为当前版本不支持处理这些功能。
+      *
+      * @param byteBuf 待解析的字节缓冲区 {@link ByteBuf}，其中包含一个完整的 RTP 数据包的数据。
+      * @return 一个解析后的 {@link RtpPacket} 对象，包含从输入数据中提取的所有 RTP 信息。
+      * @throws UnsupportedOperationException 如果 RTP 数据包包含扩展字段或 CSRC 列表，当前方法将抛出该异常。
+      */
+     public RtpPacket parseBytebufToRtpPacket(ByteBuf byteBuf) {
+         byteBuf.markReaderIndex();
+         byte versionAndPaddingAndExtensionAndeCC = byteBuf.readByte();
+         byte version = (byte) ((versionAndPaddingAndExtensionAndeCC >> 6) & 0x03);  // 高 2 bit
+         byte padding = (byte) ((versionAndPaddingAndExtensionAndeCC >> 5) & 0x01);  // 第 3 bit
+         byte extension = (byte) ((versionAndPaddingAndExtensionAndeCC >> 4) & 0x01); // 第 4 bit
+         byte csrcCount = (byte) (versionAndPaddingAndExtensionAndeCC & 0x0F);
+         byte markerAndPayloadType = byteBuf.readByte();
+         byte marker = (byte) ((markerAndPayloadType >> 7) & 0x01);
+         int payloadType = (byte) (markerAndPayloadType & 0x7f);
+         int sequenceNumber = byteBuf.readUnsignedShort();
+         long timestamp = byteBuf.readUnsignedInt();
+         long ssrc = byteBuf.readUnsignedInt();
+
+         if (extension != 0) {
+             throw new UnsupportedOperationException(
+                     "暂时不支持扩展");
+         }
+
+         if (csrcCount != 0) {
+             throw new UnsupportedOperationException(
+                     "暂时不支持CSRC");
+         }
+
+         ByteBuf payload = byteBuf.readSlice(byteBuf.readableBytes());
+
+
+         RtpPacket rtpPacket = new RtpPacket();
+         rtpPacket.setVersion(version);
+         rtpPacket.setPadding(padding);
+         rtpPacket.setExtension(extension);
+         rtpPacket.setCsrcCount(csrcCount);
+
+         rtpPacket.setMarker(marker);
+         rtpPacket.setPayloadType(payloadType);
+         rtpPacket.setSequenceNumber(sequenceNumber);
+         rtpPacket.setSsrc(ssrc);
+         rtpPacket.setTimestamp(timestamp);
+         rtpPacket.setPayload(payload);
+
+         byteBuf.resetReaderIndex();
+         return rtpPacket;
      }
  }

@@ -14,7 +14,6 @@
  package cn.duxinglan.media.core.signaling;
 
 
- import cn.duxinglan.media.impl.signaling.data.SignalingData;
  import io.netty.channel.ChannelHandlerContext;
 
  /**
@@ -40,17 +39,6 @@
       * @param signalMessage 信令消息对象，包含信令类型和具体数据，用于指示具体的信令行为。
       */
      void handleSignalingData(T context, SignalMessage signalMessage);
-
-     /**
-      * 处理信令数据的方法。
-      * 此方法用于解析并处理信令信息，根据信令类型执行相应的操作。
-      *
-      * @param context       表示当前通道的上下文对象，包含信令通道的状态信息，由调用者提供。
-      * @param signalingData 信令数据对象，包含信令类型（SignalingType）和携带的数据（data），
-      *                      用于描述具体的信令行为及相关的附加数据。
-      */
-     void handleSignalingData(T context, SignalingData signalingData);
-
 
      /**
       * 处理信令通道关闭事件的方法。
