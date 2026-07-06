@@ -262,7 +262,7 @@
                  ssrc,
                  k -> {
                      try {
-                         return new SRtpContext(ssrc, new SrtpKeyDerivationFunction(serverMasterKey, serverMasterSalt, this.srtpProfilesType), Cipher.ENCRYPT_MODE, srtpProfilesType.rtpAuthTagLength);
+                         return new SRtpContext(k, new SrtpKeyDerivationFunction(serverMasterKey, serverMasterSalt, this.srtpProfilesType), Cipher.ENCRYPT_MODE, srtpProfilesType.rtpAuthTagLength);
                      } catch (NoSuchPaddingException | NoSuchAlgorithmException | InvalidKeyException e) {
                          throw new RuntimeException(e);
                      }

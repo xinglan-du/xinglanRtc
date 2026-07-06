@@ -26,13 +26,12 @@
  @Slf4j
  public class DtlsContext {
 
-     private final DTLSKeyMaterial keyMaterial;
 
-     private DTLSServerProtocol protocol;
+     private final DTLSServerProtocol protocol;
 
-     private TlsServer tlsServer;
+     private final TlsServer tlsServer;
 
-     private DatagramTransportImpl datagramTransport;
+     private final DatagramTransportImpl datagramTransport;
 
      private DtlsState state = DtlsState.INIT;
 
@@ -43,7 +42,6 @@
      private final DtlsShakeHandsCallback dtlsShakeHandsCallback;
 
      public DtlsContext(DtlsEvent dtlsEvent, DTLSKeyMaterial keyMaterial, DtlsShakeHandsCallback dtlsShakeHandsCallback) {
-         this.keyMaterial = keyMaterial;
          this.dtlsShakeHandsCallback = dtlsShakeHandsCallback;
          this.protocol = new DTLSServerProtocol();
          this.tlsServer = new TlsServer(keyMaterial, dtlsShakeHandsCallback);
@@ -106,7 +104,7 @@
      /**
       * 用于处理 DTLS（Datagram Transport Layer Security）握手过程的回调接口。
       * 此接口定义了两个方法，分别用于通知握手完成以及连接状态改变。
-      *
+      * <p>
       * 实现该接口的类需要根据应用场景定义具体的处理逻辑，例如在握手完成后初始化
       * SRTP（安全实时传输协议）会话，或根据 DTLS 状态的变化进行必要的处理。
       */
@@ -114,17 +112,17 @@
 
          /**
           * 通知 DTLS 握手已完成。
-          *
+          * <p>
           * 该方法在 DTLS 握手完成后被调用，用于通知状态变更或处理后续逻辑。
           *
           * @param srtpProfilesType SRTP 配置类型，用于定义加密和认证算法的参数。
-          * @param keyingMaterial 用于 SRTP 加密的密钥材料，包含加密和认证的必要信息。
+          * @param keyingMaterial   用于 SRTP 加密的密钥材料，包含加密和认证的必要信息。
           */
          void notifyHandshakeComplete(SrtpProfilesType srtpProfilesType, byte[] keyingMaterial);
 
          /**
           * 通知 DTLS（Datagram Transport Layer Security）连接状态变化的回调方法。
-          *
+          * <p>
           * 当 DTLS 连接状态发生变化时，该方法会被调用，用于处理相应的逻辑。例如：
           * - 连接已成功建立（CONNECTED）
           * - 握手期间（HANDSHAKING）
