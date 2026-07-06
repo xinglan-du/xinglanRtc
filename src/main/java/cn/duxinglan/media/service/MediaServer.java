@@ -1,7 +1,7 @@
 package cn.duxinglan.media.service;
 
 import cn.duxinglan.media.config.WebrtcConfig;
-import cn.duxinglan.media.signaling.webrtc.WebsocketSignalingBootstrap;
+import cn.duxinglan.media.impl.signaling.webrtc.WebsocketSignalingBootstrap;
 import io.netty.channel.Channel;
 import lombok.extern.slf4j.Slf4j;
 

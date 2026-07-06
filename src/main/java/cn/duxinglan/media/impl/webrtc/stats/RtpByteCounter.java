@@ -14,7 +14,7 @@
  package cn.duxinglan.media.impl.webrtc.stats;
 
 
- import cn.duxinglan.media.protocol.rtp.RtpPacket;
+ import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import lombok.Getter;
  import lombok.ToString;
 

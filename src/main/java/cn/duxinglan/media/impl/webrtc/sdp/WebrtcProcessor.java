@@ -16,7 +16,7 @@
  import cn.duxinglan.media.impl.dtls.DTLSKeyMaterial;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.module.CacheModel;
- import cn.duxinglan.media.signaling.sdp.RTCSessionDescriptionInit;
+ import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
  import cn.duxinglan.media.impl.ice.LocalIceInfo;
  import cn.duxinglan.sdp.entity.IceInfo;
  import cn.duxinglan.sdp.entity.MediaDescription;

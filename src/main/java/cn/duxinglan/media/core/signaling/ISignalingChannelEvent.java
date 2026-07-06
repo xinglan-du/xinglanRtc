@@ -14,7 +14,7 @@
  package cn.duxinglan.media.core.signaling;
 
 
- import cn.duxinglan.media.signaling.data.SignalingData;
+ import cn.duxinglan.media.impl.signaling.data.SignalingData;
  import io.netty.channel.ChannelHandlerContext;
 
  /**

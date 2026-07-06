@@ -16,8 +16,8 @@
 
  import cn.duxinglan.media.core.stream.MediaStream;
  import cn.duxinglan.media.core.stream.MediaStreamControl;
- import cn.duxinglan.media.protocol.ChannelInRtpPacket;
- import cn.duxinglan.media.protocol.rtcp.RtcpPacket;
+ import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
+ import cn.duxinglan.media.impl.protocol.rtcp.RtcpPacket;
  import cn.duxinglan.media.transport.udp.BasePacket;
 
  public interface Producer extends MediaStream, MediaStreamControl {

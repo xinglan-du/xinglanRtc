@@ -14,7 +14,7 @@
  package cn.duxinglan.media.core.stream;
 
 
- import cn.duxinglan.media.protocol.rtp.RtpPacket;
+ import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
 
  /**
   * MediaSink 接口定义了一个用于接收和处理媒体数据的抽象。

@@ -21,7 +21,7 @@
  import cn.duxinglan.media.impl.webrtc.*;
  import cn.duxinglan.media.impl.webrtc.sdp.WebrtcProcessor;
  import cn.duxinglan.media.module.CacheModel;
- import cn.duxinglan.media.signaling.sdp.RTCSessionDescriptionInit;
+ import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
  import cn.duxinglan.media.util.UUIDUtils;
  import cn.duxinglan.sdp.entity.IceInfo;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;

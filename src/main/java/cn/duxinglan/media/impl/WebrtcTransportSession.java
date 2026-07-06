@@ -22,8 +22,8 @@
  import cn.duxinglan.media.impl.dtls.SrtpProfilesType;
  import cn.duxinglan.media.impl.ice.IceProcessor;
  import cn.duxinglan.media.impl.rtp.SrtpProcessor;
- import cn.duxinglan.media.protocol.rtcp.RtcpGroupPacket;
- import cn.duxinglan.media.protocol.rtp.RtpPacket;
+ import cn.duxinglan.media.impl.protocol.rtcp.RtcpGroupPacket;
+ import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.impl.dtls.DtlsOutputPacket;
  import cn.duxinglan.media.transport.udp.BasePacket;
  import cn.duxinglan.media.transport.udp.InboundPacket;

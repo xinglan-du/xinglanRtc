@@ -1,6 +1,6 @@
 package cn.duxinglan.media.impl.webrtc.rtcp;
 
-import cn.duxinglan.media.protocol.rtp.RtpPacket;
+import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
 
 /**
  *

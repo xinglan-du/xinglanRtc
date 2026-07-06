@@ -15,7 +15,7 @@
 
 
  import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
- import cn.duxinglan.media.protocol.rtp.RtpPacket;
+ import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
  import lombok.Data;
  import lombok.extern.slf4j.Slf4j;

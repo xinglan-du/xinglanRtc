@@ -15,7 +15,7 @@
 
 
  import cn.duxinglan.media.core.stream.MediaSink;
- import cn.duxinglan.media.protocol.rtcp.RtcpPacket;
+ import cn.duxinglan.media.impl.protocol.rtcp.RtcpPacket;
  import cn.duxinglan.media.transport.udp.BasePacket;
  import org.jspecify.annotations.Nullable;
 
