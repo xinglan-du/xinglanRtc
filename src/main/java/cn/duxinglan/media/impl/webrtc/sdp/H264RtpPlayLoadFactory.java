@@ -1,8 +1,4 @@
-package cn.duxinglan.media.impl.webrtc;
-
-import cn.duxinglan.sdp.entity.rtp.*;
-
-/**
+/*
  *
  * 版权所有 (c) 2025 www.duxinglan.cn
  * <p>
@@ -15,7 +11,30 @@ import cn.duxinglan.sdp.entity.rtp.*;
  * 收费运维、收费技术支持等行为。
  * <p>
  * 详情请参阅项目根目录下的 LICENSE 文件。
- **/
+ */
+package cn.duxinglan.media.impl.webrtc.sdp;
+
+import cn.duxinglan.sdp.entity.rtp.*;
+
+/**
+ * H264RtpPlayLoadFactory 类提供了一组静态方法，用于生成默认的 H264 和 RTX 格式的 RTP 负载配置。
+ * 这些方法主要用于配置不同 Payload Type 的编码参数、能力声明以及关联关系。
+ * <p>
+ * 功能包括：
+ * 1. 根据给定的参数生成 H264 的 RTP 负载。
+ * 2. 根据给定的参数生成 RTX 的 RTP 负载，其中 RTX 用于转发冗余。
+ * 3. 提供一系列预定义的默认配置方法，根据标准配置常用的 Payload Type 值。
+ * <p>
+ * 适用场景：
+ * 1. 实现 SDP 协商时用于定义 H264 或 RTX 编码类型的能力。
+ * 2. 在 WebRTC 或其他实时流媒体传输中，为传输视频数据配置具体的 RTP 负载类型。
+ * <p>
+ * 方法说明：
+ * - defaultH264PtXXXRtpPayload(): 返回特定 Payload Type 的默认 H264 RTP 负载配置。
+ * - defaultH264PtXXXRtxRtpPayload(): 返回特定 Payload Type 的默认 RTX RTP 配置，并关联到对应的 H264 负载。
+ * - defaultH264RtpPayload(): 生成通用 H264 RTP 负载，接受编码级别、分包模式和 Profile Level Id 的自定义参数。
+ * - defaultH264RtxRtpPayload(): 生成通用 RTX RTP 负载，并与指定的 H264 Payload Type 进行关联。
+ */
 public class H264RtpPlayLoadFactory {
 
 

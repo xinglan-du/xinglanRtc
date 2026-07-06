@@ -11,14 +11,15 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.webrtc;
+ package cn.duxinglan.media.impl.webrtc.endpoint;
 
  import cn.duxinglan.ice.IceEndpoint;
  import cn.duxinglan.media.core.MediaSession;
  import cn.duxinglan.media.core.endpoint.Endpoint;
- import cn.duxinglan.media.core.signaling.EndpointMessage;
  import cn.duxinglan.media.core.signaling.SignalingConnection;
  import cn.duxinglan.media.impl.TransportContext;
+ import cn.duxinglan.media.impl.webrtc.*;
+ import cn.duxinglan.media.impl.webrtc.sdp.WebrtcProcessor;
  import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.signaling.sdp.RTCSessionDescriptionInit;
  import cn.duxinglan.media.util.UUIDUtils;
@@ -108,13 +109,12 @@
      }
 
 
-
      @Override
      public void onAnswer(RTCSessionDescriptionInit answer) {
          //发送应答
          log.debug("发送answer:{}", answer.sdp());
          WebrtcNodeData webrtcNodeData = new WebrtcNodeData(WebrtcNodeDataType.NODE_ANSWER, answer);
-         this.connection.sendEndpointMessage(new EndpointMessage(getId(), webrtcNodeData));
+         this.connection.sendEndpointMessage(getId(), webrtcNodeData);
      }
 
      @Override
@@ -136,7 +136,7 @@
      @Override
      public void onSendOffer(RTCSessionDescriptionInit offer) {
          WebrtcNodeData webrtcNodeData = new WebrtcNodeData(WebrtcNodeDataType.NODE_OFFER, offer);
-         this.connection.sendEndpointMessage(new EndpointMessage(getId(), webrtcNodeData));
+         this.connection.sendEndpointMessage(getId(), webrtcNodeData);
      }
 
 

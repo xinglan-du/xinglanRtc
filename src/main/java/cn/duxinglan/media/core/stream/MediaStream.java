@@ -13,7 +13,12 @@
   */
  package cn.duxinglan.media.core.stream;
 
-
+ /**
+  * MediaStream 接口定义了媒体流的基本操作，用于添加和移除媒体数据的接收端。
+  * <p>
+  * 实现该接口的类通常负责管理媒体流的生命周期，并支持将媒体数据分发给多个接收者。
+  * 通过此接口，可以动态地添加或移除 {@code MediaSink} 实例，从而实现媒体流的订阅与取消订阅。
+  */
  public interface MediaStream {
 
      void addSink(MediaSink sink);

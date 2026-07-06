@@ -99,10 +99,9 @@
         </logger>-->
 
 <!--    <logger name="cn.duxinglan.media.transport.nio.webrtc.handler.ice.IceHandler" level="DEBUG"/>-->
-<!--    <logger name="cn.duxinglan.media.impl.webrtc.WebrtcProcessor" level="DEBUG"/>-->
+<!--    <logger name="cn.duxinglan.media.impl.webrtc.sdp.WebrtcProcessor" level="DEBUG"/>-->
 <!--    <logger name="cn.duxinglan.media.transport.nio.webrtc.server.WebrtcUdpServer" level="DEBUG"/>-->
     <logger name="cn.duxinglan.media.transport.nio.webrtc.RtpThreadProcessor" level="INFO"/>
-    <logger name="cn.duxinglan.media.protocol.srtcp.SRtcpFactory" level="DEBUG"/>
 
 
 

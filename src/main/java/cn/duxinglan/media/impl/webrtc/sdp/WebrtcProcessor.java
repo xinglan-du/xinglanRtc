@@ -11,12 +11,13 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.webrtc;
+ package cn.duxinglan.media.impl.webrtc.sdp;
 
  import cn.duxinglan.media.impl.dtls.DTLSKeyMaterial;
+ import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.signaling.sdp.RTCSessionDescriptionInit;
- import cn.duxinglan.media.transport.nio.webrtc.handler.ice.LocalIceInfo;
+ import cn.duxinglan.media.impl.ice.LocalIceInfo;
  import cn.duxinglan.sdp.entity.IceInfo;
  import cn.duxinglan.sdp.entity.MediaDescription;
  import cn.duxinglan.sdp.entity.SessionDescription;
@@ -40,9 +41,11 @@
  import java.util.concurrent.atomic.AtomicInteger;
 
  /**
-  * WebrtcProcessor 类是一个用于处理 WebRTC 相关功能的核心组件。
-  * 它负责管理 WebRTC 会话的信令交互、媒体流配置以及 RTP 负载类型的初始化和协商。
-  * 此类在支持 WebRTC 数据流传输以及会话描述生成方面扮演重要角色。
+  * WebrtcProcessor类用于管理和处理WebRTC会话中的核心逻辑，包括会话描述的创建、远程和本地描述的设置、
+  * 媒体信息的管理、RTP负载配置等功能。
+  * <p>
+  * 该类通过依赖 DTLSKeyMaterial 和 IWebrtcProcessorEvent 进行初始化，在 WebRTC 会话的信令协商和媒体流处理
+  * 中发挥核心作用。
   */
  @Data
  @Slf4j
@@ -273,98 +276,6 @@
 
 
          return mediaDescription;
-     }
-
-
-     /**
-      * 创建一个用于 WebRTC 发送器处理的媒体行信息。
-      * <p>
-      * 此方法根据传入的媒体行的读取信息，生成对应的发送信息，并初始化新的媒体行对象。
-      * 生成的发送信息包含新的 SSRC 映射和 SSRC 组，用于支持 WebRTC 数据流的发送。
-      *
-      * @param producerMediaLineInfo 包含发送器读取配置信息的媒体行对象。其读取信息（readInfo）包括 SSRC 组和 SSRC 映射，
-      *                              用于基于读取信息生成对应的发送信息。
-      * @return MediaLineInfo 如果读取信息包含有效的 SSRC 组，则返回生成好的媒体行对象，
-      * 其中包含发送配置信息；如果读取信息的 SSRC 组为空或无效，则返回 null。
-      */
-     public MediaLineInfo createWebrtcSenderProcessor(MediaLineInfo producerMediaLineInfo) {
-         MediaLineInfo.Info readInfo = producerMediaLineInfo.getReadInfo();
-
-         List<SsrcGroup> readSsrcGroups = readInfo.getSsrcGroups();
-         Map<Long, SSRC> readSsrcMap = readInfo.getSsrcMap();
-         if (readSsrcMap == null || readSsrcMap.isEmpty()) {
-             return null;
-         }
-
-         Map<Long, SSRC> sendInfoSsrc = new LinkedHashMap<>();
-         List<SsrcGroup> sendSsrcGroups = new ArrayList<>();
-
-
-         Map<Long, Long> temporarySsrcMap = new HashMap<>(readSsrcMap.size());
-         for (Map.Entry<Long, SSRC> longSSRCEntry : readSsrcMap.entrySet()) {
-             long generateSsrc = SsrcGenerator.generateSsrc();
-             SSRC readSSrc = longSSRCEntry.getValue();
-             SSRC ssrc = new SSRC();
-             ssrc.setSsrc(generateSsrc);
-             ssrc.setCname(readSSrc.getCname());
-             ssrc.setStreamId(readSSrc.getStreamId());
-             temporarySsrcMap.put(longSSRCEntry.getKey(), generateSsrc);
-             sendInfoSsrc.put(ssrc.getSsrc(), ssrc);
-         }
-
-
-         for (SsrcGroup readSsrcGroup : readSsrcGroups) {
-             SsrcGroup ssrcGroup = new SsrcGroup();
-             ssrcGroup.setSsrcGroupType(readSsrcGroup.getSsrcGroupType());
-             for (Long readSsrc : readSsrcGroup.getSsrcList()) {
-                 Long sendSsrc = temporarySsrcMap.get(readSsrc);
-                 if (sendSsrc != null) {
-                     ssrcGroup.addSsrc(sendSsrc);
-                 }
-
-             }
-             sendSsrcGroups.add(ssrcGroup);
-         }
-
-
-         MediaLineInfo.Info info = new MediaLineInfo.Info();
-         info.setSsrcMap(sendInfoSsrc);
-         info.setSsrcGroups(sendSsrcGroups);
-         info.setRtpPayloads(readInfo.getRtpPayloads());
-         MediaLineInfo mediaLineInfo = new MediaLineInfo(producerMediaLineInfo.getMediaInfoType(), getMid(), true, false);
-         mediaLineInfo.setSendInfo(info);
-
-         addWebrtcSenderProcessor(mediaLineInfo);
-         return mediaLineInfo;
-     }
-
-
-     public boolean removeWebrtcSenderProcessor(MediaLineInfo mediaLineInfo) {
-         boolean isRemove = false;
-
-         if (mediaLineInfo.getSendInfo() != null) {
-             MediaLineInfo.Info sendInfo = mediaLineInfo.getSendInfo();
-             for (Long ssrc : sendInfo.getSsrcMap().keySet()) {
-                 for (MediaLineInfo value : mediaLineInfoMap.values()) {
-                     if (value.getSendInfo() != null) {
-                         if (value.getSendInfo().getSsrcMap().containsKey(ssrc)) {
-                             value.closeSender();
-                             isRemove = true;
-                         }
-                     }
-                     if (value.getReadInfo() != null) {
-                         if (value.getReadInfo().getSsrcMap().containsKey(ssrc)) {
-                             value.closeSender();
-                             isRemove = true;
-                         }
-                     }
-
-
-                 }
-             }
-
-         }
-         return isRemove;
      }
 
 

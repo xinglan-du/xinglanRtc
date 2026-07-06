@@ -26,7 +26,7 @@ import cn.duxinglan.media.impl.TransportContext;
 import cn.duxinglan.media.impl.TransportContextLookup;
 import cn.duxinglan.media.impl.WebrtcTransportSession;
 import cn.duxinglan.media.impl.signaling.WsSignalingConnection;
-import cn.duxinglan.media.impl.webrtc.WebRtcEndpoint;
+import cn.duxinglan.media.impl.webrtc.endpoint.WebRtcEndpoint;
 import cn.duxinglan.media.signaling.data.SignalingData;
 import cn.duxinglan.media.signaling.webrtc.WebsocketSignalingBootstrap;
 import cn.duxinglan.media.transport.udp.InboundPacket;

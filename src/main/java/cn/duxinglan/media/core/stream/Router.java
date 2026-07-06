@@ -41,9 +41,32 @@
       */
      void unpublish(String sessionId,MediaStream stream);
 
-
+     /**
+      * 订阅媒体流。
+      *
+      * 该方法允许通过指定的会话 ID 和一个用于创建 MediaSink 实例的工厂，
+      * 将订阅者关联到发布的媒体流。路由器会根据提供的工厂为订阅者生成
+      * 合适的 MediaSink 实例，以接收和处理 RTP 数据包。
+      *
+      * @param sessionId 用于标识订阅会话的唯一标识符。
+      *                  该参数用于区分不同会话下的订阅操作。
+      * @param sinkFactory 一个用于创建 MediaSink 实例的工厂接口。
+      *                    提供的工厂应生成适合与当前会话关联的 MediaSink 对象，
+      *                    用于接收和处理指定的媒体流。
+      */
      void subscribe(String sessionId,MediaSinkFactory sinkFactory);
 
 
+     /**
+      * 取消订阅指定的媒体接收器。
+      *
+      * 该方法允许通过会话 ID 和指定的 MediaSink 实例，从路由器中移除与该接收器关联的订阅。
+      * 调用此方法后，指定的 MediaSink 实例将不再接收媒体流数据。
+      *
+      * @param sessionId 用于标识订阅会话的唯一标识符。
+      *                  该参数用于区分不同的会话，确保正确定义需要取消订阅的范围。
+      * @param mediaSink 指定的媒体接收器实例。
+      *                  该实例用于接收和处理媒体数据，在取消订阅后将被移除。
+      */
      void unSubscribe(String sessionId,MediaSink mediaSink);
  }

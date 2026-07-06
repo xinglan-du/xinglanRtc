@@ -11,7 +11,7 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl;
+ package cn.duxinglan.media.impl.rtp;
 
 
  import cn.duxinglan.media.core.context.ChannelContext;
@@ -21,10 +21,10 @@
  import cn.duxinglan.media.protocol.rtcp.RtcpPacket;
  import cn.duxinglan.media.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.protocol.srtcp.SRtcpUtils;
- import cn.duxinglan.media.transport.nio.webrtc.SRtcpContext;
- import cn.duxinglan.media.transport.nio.webrtc.SRtpContext;
- import cn.duxinglan.media.transport.nio.webrtc.SrtpContextFactory;
- import cn.duxinglan.media.transport.nio.webrtc.SrtpUtils;
+ import cn.duxinglan.media.impl.context.SRtcpContext;
+ import cn.duxinglan.media.impl.context.SRtpContext;
+ import cn.duxinglan.media.impl.context.SrtpContextFactory;
+ import cn.duxinglan.media.protocol.srtp.SrtpUtils;
  import cn.duxinglan.media.transport.udp.InboundPacket;
  import io.netty.buffer.ByteBuf;
  import lombok.extern.slf4j.Slf4j;
@@ -38,7 +38,18 @@
  import java.security.InvalidKeyException;
  import java.security.NoSuchAlgorithmException;
 
-
+ /**
+  * SrtpProcessor 类负责处理 SRTP（Secure Real-time Transport Protocol） 和 RTCP（Real-time Transport Control Protocol）
+  * 的加密与解密操作。通过与相关的上下文工厂和处理器协作，实现实时音视频流和控制协议的安全传输。
+  * <p>
+  * 类的主要功能包括：
+  * 1. 解析接收到的 RTP 和 RTCP 数据包，并根据协议类型将其交由相应的处理逻辑。
+  * 2. 对发送的 RTP 和 RTCP 数据包进行打包和加密操作。
+  * 3. 通过 SRTP 或 SRTCP 上下文进行完整性认证与对称加密，确保传输的安全性。
+  * 4. 通过 MediaSession 和关联的上下文完成安全通信的构建。
+  * <p>
+  * 此类内部封装了 SRTP 和 SRTCP 安全上下文工厂、RTP 和 RTCP 数据包处理器，以及相关的会话媒介上下文等组件。
+  */
  @Slf4j
  public class SrtpProcessor {
 

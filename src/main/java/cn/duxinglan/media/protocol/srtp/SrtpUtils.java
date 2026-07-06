@@ -11,7 +11,7 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.transport.nio.webrtc;
+ package cn.duxinglan.media.protocol.srtp;
 
  import io.netty.buffer.ByteBuf;
  import lombok.extern.slf4j.Slf4j;

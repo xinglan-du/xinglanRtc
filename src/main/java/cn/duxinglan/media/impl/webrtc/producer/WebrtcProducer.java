@@ -11,11 +11,12 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.webrtc;
+ package cn.duxinglan.media.impl.webrtc.producer;
 
 
  import cn.duxinglan.media.core.producer.Producer;
  import cn.duxinglan.media.core.stream.MediaSink;
+ import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
  import cn.duxinglan.media.protocol.ChannelInRtpPacket;

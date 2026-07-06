@@ -11,12 +11,13 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl;
+ package cn.duxinglan.media.impl.ice;
 
 
  import cn.duxinglan.ice.attribute.*;
  import cn.duxinglan.ice.message.StunMessage;
  import cn.duxinglan.media.core.context.ChannelContext;
+ import cn.duxinglan.media.impl.TransportContext;
  import cn.duxinglan.media.transport.udp.InboundPacket;
  import io.netty.buffer.ByteBuf;
  import lombok.extern.slf4j.Slf4j;
@@ -25,6 +26,7 @@
  import java.security.MessageDigest;
  import java.security.NoSuchAlgorithmException;
  import java.util.Optional;
+
 
  /**
   * IceProcessor 是一个负责处理 STUN 消息的类，主要用于解析和验证消息的完整性与认证信息。
@@ -36,7 +38,8 @@
   * 2. 根据消息中的 USERNAME 属性解析用户名，并通过 IceProcessorEvent 接口查找传输上下文。
   * 3. 验证消息完整性，包括校验数据的消息认证码（Message Integrity）和指纹（Fingerprint）。
   * 4. 在验证通过情况下，发送绑定成功响应消息给对端。
-  *
+  * <p>
+  * TODO 当前ice实现退出逻辑。比如每15s没有收到数据 就应该关闭连接
   */
  @Slf4j
  public class IceProcessor {

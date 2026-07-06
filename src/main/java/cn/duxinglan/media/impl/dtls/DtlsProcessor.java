@@ -11,11 +11,11 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl;
+ package cn.duxinglan.media.impl.dtls;
 
 
  import cn.duxinglan.media.core.context.ChannelContext;
- import cn.duxinglan.media.impl.dtls.DtlsContext;
+ import cn.duxinglan.media.impl.TransportContext;
  import cn.duxinglan.media.transport.nio.webrtc.DtlsOutputPacket;
  import cn.duxinglan.media.transport.udp.InboundPacket;
  import io.netty.buffer.ByteBuf;
@@ -37,7 +37,6 @@
 
 
      public void receiveProcess(InboundPacket data) {
-
          if (dtlsContext == null) {
              return;
          }

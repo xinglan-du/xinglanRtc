@@ -1,17 +1,4 @@
-package cn.duxinglan.media.impl.webrtc;
-
-import cn.duxinglan.sdp.entity.media.*;
-import cn.duxinglan.sdp.entity.rtp.*;
-import cn.duxinglan.sdp.entity.session.*;
-import cn.duxinglan.sdp.entity.type.*;
-import org.apache.commons.lang3.StringUtils;
-
-import java.net.Inet4Address;
-import java.net.InetAddress;
-import java.util.LinkedHashMap;
-import java.util.concurrent.ThreadLocalRandom;
-
-/**
+/*
  *
  * 版权所有 (c) 2025 www.duxinglan.cn
  * <p>
@@ -24,7 +11,25 @@ import java.util.concurrent.ThreadLocalRandom;
  * 收费运维、收费技术支持等行为。
  * <p>
  * 详情请参阅项目根目录下的 LICENSE 文件。
- **/
+ */
+package cn.duxinglan.media.impl.webrtc.sdp;
+
+import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+import cn.duxinglan.sdp.entity.media.*;
+import cn.duxinglan.sdp.entity.rtp.*;
+import cn.duxinglan.sdp.entity.session.*;
+import cn.duxinglan.sdp.entity.type.*;
+import org.apache.commons.lang3.StringUtils;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.util.LinkedHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+
+/**
+ * WebrtcSdpDefault 是一个工具类，提供了在 WebRTC 会话描述协议 (SDP) 上的默认值设置和工厂方法。
+ * 这些方法广泛应用于构建 WebRTC SDP 数据结构以及生成默认配置。
+ */
 public class WebrtcSdpDefault {
 
     public static Info defaultInfo(MediaInfoType mediaInfoType) {
@@ -170,19 +175,19 @@ public class WebrtcSdpDefault {
         RtpPayload h264Pt120RtxRtpPayload = H264RtpPlayLoadFactory.defaultH264Pt120RtxRtpPayload();
 
         videoRtpPayloads.put(h264Pt103RtpPayload.getPayloadType(), h264Pt103RtpPayload);
-        videoRtpPayloads.put(h264Pt104RtxRtpPayload.getPayloadType(),h264Pt104RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt107RtpPayload.getPayloadType(),h264Pt107RtpPayload);
-        videoRtpPayloads.put(h264Pt108RtxRtpPayload.getPayloadType(),h264Pt108RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt109RtpPayload.getPayloadType(),h264Pt109RtpPayload);
-        videoRtpPayloads.put(h264Pt114RtxRtpPayload.getPayloadType(),h264Pt114RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt115RtpPayload.getPayloadType(),h264Pt115RtpPayload);
-        videoRtpPayloads.put(h264Pt116RtxRtpPayload.getPayloadType(),h264Pt116RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt117RtpPayload.getPayloadType(),h264Pt117RtpPayload);
-        videoRtpPayloads.put(h264Pt118RtxRtpPayload.getPayloadType(),h264Pt118RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt39RtpPayload.getPayloadType(),h264Pt39RtpPayload);
-        videoRtpPayloads.put(h264Pt40RtxRtpPayload.getPayloadType(),h264Pt40RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt119RtpPayload.getPayloadType(),h264Pt119RtpPayload);
-        videoRtpPayloads.put(h264Pt120RtxRtpPayload.getPayloadType(),h264Pt120RtxRtpPayload);
+        videoRtpPayloads.put(h264Pt104RtxRtpPayload.getPayloadType(), h264Pt104RtxRtpPayload);
+        videoRtpPayloads.put(h264Pt107RtpPayload.getPayloadType(), h264Pt107RtpPayload);
+        videoRtpPayloads.put(h264Pt108RtxRtpPayload.getPayloadType(), h264Pt108RtxRtpPayload);
+        videoRtpPayloads.put(h264Pt109RtpPayload.getPayloadType(), h264Pt109RtpPayload);
+        videoRtpPayloads.put(h264Pt114RtxRtpPayload.getPayloadType(), h264Pt114RtxRtpPayload);
+        videoRtpPayloads.put(h264Pt115RtpPayload.getPayloadType(), h264Pt115RtpPayload);
+        videoRtpPayloads.put(h264Pt116RtxRtpPayload.getPayloadType(), h264Pt116RtxRtpPayload);
+        videoRtpPayloads.put(h264Pt117RtpPayload.getPayloadType(), h264Pt117RtpPayload);
+        videoRtpPayloads.put(h264Pt118RtxRtpPayload.getPayloadType(), h264Pt118RtxRtpPayload);
+        videoRtpPayloads.put(h264Pt39RtpPayload.getPayloadType(), h264Pt39RtpPayload);
+        videoRtpPayloads.put(h264Pt40RtxRtpPayload.getPayloadType(), h264Pt40RtxRtpPayload);
+        videoRtpPayloads.put(h264Pt119RtpPayload.getPayloadType(), h264Pt119RtpPayload);
+        videoRtpPayloads.put(h264Pt120RtxRtpPayload.getPayloadType(), h264Pt120RtxRtpPayload);
 
     }
 

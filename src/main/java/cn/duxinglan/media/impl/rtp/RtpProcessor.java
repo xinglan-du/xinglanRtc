@@ -11,7 +11,7 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl;
+ package cn.duxinglan.media.impl.rtp;
 
 
  import cn.duxinglan.media.core.MediaSession;

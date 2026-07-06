@@ -13,15 +13,32 @@
   */
  package cn.duxinglan.media.core.signaling;
 
-
+ /**
+  * SignalingConnection 抽象类定义了一个用于处理信令通信的基础结构。
+  * 该类提供了发送初始化消息和端点消息的具体实现，但抽象了实际信令的发送行为，
+  * 需要具体子类提供实现。
+  * <p>
+  * 该类的主要职责包括：
+  * 1. 提供便捷的方法用于生成并发送特定类型的信令消息。
+  * 2. 强制子类实现信令传输的具体逻辑。
+  * <p>
+  * 支持的信令类型包括：
+  * - INIT_MESSAGE：初始化信令，表示初始连接或状态的消息。
+  * - ENDPOINT_MESSAGE：端点信令，用于与特定目标进行数据通信的信令。
+  * <p>
+  * 方法概述：
+  * - {@code sendInitMessage(Object data)}：构造并发送初始化信令。
+  * - {@code sendEndpointMessage(String id, Object data)}：构造并发送指定目标的端点信令。
+  * - {@code sendSignal(SignalMessage msg)}：抽象方法，供子类实现信令的具体发送过程。
+  */
  public abstract class SignalingConnection {
 
-     public void sendInitMessage(EndpointMessage endpointMessage) {
-         sendSignal(new SignalMessage(SignalingType.INIT_MESSAGE, endpointMessage));
+     public void sendInitMessage(Object data) {
+         sendSignal(new SignalMessage(SignalingType.INIT_MESSAGE, data));
      }
 
-     public void sendEndpointMessage(EndpointMessage endpointMessage) {
-         sendSignal(new SignalMessage(SignalingType.ENDPOINT_MESSAGE, endpointMessage));
+     public void sendEndpointMessage(String id, Object data) {
+         sendSignal(new SignalMessage(SignalingType.ENDPOINT_MESSAGE,  new EndpointMessage(id, data)));
      }
 
      protected abstract void sendSignal(SignalMessage msg);

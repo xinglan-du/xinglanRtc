@@ -175,10 +175,8 @@
       * @param id   用于标识初始化响应数据的唯一标识符。
       */
      private void sendInit(@NonNull SignalingConnection conn, String id) {
-         conn.sendSignal(new SignalMessage(
-                 SignalingType.INIT_MESSAGE,
-                 new InitResponse(id)
-         ));
+
+         conn.sendInitMessage(new InitResponse(id));
      }
 
      /**

@@ -13,10 +13,25 @@
   */
  package cn.duxinglan.media.core.stream;
 
-
+ /**
+  * MediaStreamControl 接口定义了媒体流的控制逻辑。
+  * <p>
+  * 此接口通常用于管理与媒体流相关的控制行为，例如发送 PLI（Picture Loss Indication）。
+  * 媒体处理组件可以通过实现该接口来执行媒体流控制操作，以维持或优化媒体流的质量。
+  */
  public interface MediaStreamControl {
 
-     
+     /**
+      * 处理 Picture Loss Indication (PLI) 请求的回调方法。
+      * <p>
+      * 当接收到 RTCP PLI 包时，触发该方法以指示需要重新发送
+      * 关键帧（I帧）。该方法通常由媒体流控制逻辑实现，用于优化实时
+      * 媒体流的可用性。
+      * <p>
+      * 典型用例包括在 WebRTC 或其他实时媒体流传输协议中，
+      * 当接收方检测到丢失了必要的关键帧时，发送 PLI 请求以确保
+      * 媒体流的连续性和质量。
+      */
      void onPLI();
 
  }

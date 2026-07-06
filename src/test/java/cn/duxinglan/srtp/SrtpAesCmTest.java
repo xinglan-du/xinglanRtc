@@ -1,16 +1,13 @@
 package cn.duxinglan.srtp;
 
+import cn.duxinglan.media.impl.dtls.SrtpProfilesType;
 import cn.duxinglan.media.protocol.rtcp.RtcpPacket;
 import cn.duxinglan.media.protocol.rtcp.RtcpPayloadType;
 import cn.duxinglan.media.protocol.rtcp.SenderReportRtcpPacket;
 import cn.duxinglan.media.protocol.rtp.RtpPacket;
-import cn.duxinglan.media.protocol.srtcp.SRtcpFactory;
-import cn.duxinglan.media.protocol.srtcp.SRtcpPacket;
-import cn.duxinglan.media.protocol.srtp.SRtpPacket;
-import cn.duxinglan.media.transport.nio.webrtc.SRtcpContext;
-import cn.duxinglan.media.transport.nio.webrtc.SRtpContext;
-import cn.duxinglan.media.transport.nio.webrtc.SrtpContextFactory;
-import cn.duxinglan.media.impl.dtls.SrtpProfilesType;
+import cn.duxinglan.media.impl.context.SRtcpContext;
+import cn.duxinglan.media.impl.context.SRtpContext;
+import cn.duxinglan.media.impl.context.SrtpContextFactory;
 import cn.duxinglan.media.util.ByteUtils;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
@@ -40,41 +37,41 @@ public class SrtpAesCmTest {
 
     private static final byte[] srtp_ciphertext =
             ByteUtils.hexStringToByteArray("800f1234decafbad" +
-                                           "cafebabe4e55dc4c" +
-                                           "e79978d88ca4d215" +
-                                           "949d2402b78d6acc" +
-                                           "99ea179b8dbb");
+                    "cafebabe4e55dc4c" +
+                    "e79978d88ca4d215" +
+                    "949d2402b78d6acc" +
+                    "99ea179b8dbb");
     private static final byte[] rtp_plaintext =
             ByteUtils.hexStringToByteArray("800f1234decafbad" +
-                                           "cafebabeabababab" +
-                                           "abababababababab" +
-                                           "abababab00000000" +
-                                           "000000000000");
+                    "cafebabeabababab" +
+                    "abababababababab" +
+                    "abababab00000000" +
+                    "000000000000");
 
     private static final byte[] rtp_plaintext_ref =
             ByteUtils.hexStringToByteArray("800f1234decafbad" +
-                                           "cafebabeabababab" +
-                                           "abababababababab" +
-                                           "abababab");
+                    "cafebabeabababab" +
+                    "abababababababab" +
+                    "abababab");
 
     private static final byte[] rtcp_plaintext =
             ByteUtils.hexStringToByteArray("81c8000bcafebabe" +
-                                           "abababababababab" +
-                                           "abababababababab" +
-                                           "0000000000000000" +
-                                           "000000000000");
+                    "abababababababab" +
+                    "abababababababab" +
+                    "0000000000000000" +
+                    "000000000000");
 
     private static final byte[] srtcp_ciphertext =
             ByteUtils.hexStringToByteArray("81c8000bcafebabe" +
-                                           "7128035be487b9bd" +
-                                           "bef89041f977a5a8" +
-                                           "80000001993e08cd" +
-                                           "54d6c1230798");
+                    "7128035be487b9bd" +
+                    "bef89041f977a5a8" +
+                    "80000001993e08cd" +
+                    "54d6c1230798");
 
     private static final byte[] rtcp_plaintext_ref =
             ByteUtils.hexStringToByteArray("81c8000bcafebabe" +
-                                           "abababababababab" +
-                                           "abababababababab");
+                    "abababababababab" +
+                    "abababababababab");
 
     private SrtpProfilesType srtpProfilesType = SrtpProfilesType.SRTP_AES128_CM_HMAC_SHA1_80;
 
@@ -134,11 +131,7 @@ public class SrtpAesCmTest {
         SRtpContext srtpContext = srtpContextFactory.getClientSrtpContext(ssrc);
 
 
-        SRtpPacket srtpPacket = new SRtpPacket(srtpProfilesType.rtpAuthTagLength);
-        srtpPacket.setEncryptByteBuf(byteBuf);
-
-        ByteBuf encrypt = srtpPacket.decrypt(srtpContext);
-
+        ByteBuf encrypt = srtpContext.decrypt(byteBuf);
 
 
         assertArrayEquals(rtp_plaintext_ref, encrypt.array());
@@ -153,6 +146,7 @@ public class SrtpAesCmTest {
         assertArrayEquals(srtcp_ciphertext, byteBuf.array());
     }
 
+
     @Test
     public void sRtcpDecryptTest() throws NoSuchPaddingException, NoSuchAlgorithmException, InvalidAlgorithmParameterException, ShortBufferException, IllegalBlockSizeException, BadPaddingException, InvalidKeyException {
         ByteBuf byteBuf = encryptRtcpPacket();
@@ -161,9 +155,7 @@ public class SrtpAesCmTest {
         srtpContextFactory.setClientCipher(test_key, test_key_salt);
         SRtcpContext sRtcpContext = srtpContextFactory.getClientSrtcpContext(ssrc);
 
-        SRtcpPacket sRtcpPacket = SRtcpFactory.parseBytebufToSrtcpPacket(byteBuf, srtpProfilesType.rtpAuthTagLength);
-        ByteBuf decrypt = sRtcpPacket.decrypt(sRtcpContext);
-
+        ByteBuf decrypt = sRtcpContext.decrypt(byteBuf);
         byte[] bytes = new byte[decrypt.readableBytes()];
         decrypt.readBytes(bytes);
         assertArrayEquals(rtcp_plaintext_ref, bytes);
@@ -196,7 +188,7 @@ public class SrtpAesCmTest {
         ByteBuf encryptByteBuf = Unpooled.buffer(decryptByteBuf.readableBytes() + SRtcpContext.S_RTCP_INDEX_LENGTH + sRtcpContext.getAuthTagLength());
 
 
-        sRtcpContext.encrypt(decryptByteBuf,encryptByteBuf);
+        sRtcpContext.encrypt(decryptByteBuf, encryptByteBuf);
 
         return encryptByteBuf;
     }
@@ -215,9 +207,10 @@ public class SrtpAesCmTest {
         srtpContextFactory.setSrtpProfilesType(srtpProfilesType);
         srtpContextFactory.setServerCipher(test_key, test_key_salt);
         SRtpContext srtpContext = srtpContextFactory.getServerSrtpContext(ssrc);
-        SRtpPacket srtpPacket = new SRtpPacket(srtpProfilesType.rtcpAuthTagLength);
-        srtpPacket.setDecryptByteBuf(Unpooled.wrappedBuffer(rtp_plaintext_ref));
-        return srtpPacket.encrypt(srtpContext);
+        ByteBuf byteBuf = Unpooled.wrappedBuffer(rtp_plaintext_ref);
+        ByteBuf buffer = Unpooled.buffer(byteBuf.readableBytes());
+        srtpContext.encrypt(byteBuf,buffer);
+        return buffer;
     }
 
 

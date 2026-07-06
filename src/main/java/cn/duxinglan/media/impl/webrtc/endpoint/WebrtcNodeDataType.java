@@ -12,7 +12,7 @@
  * <p>
  * 详情请参阅项目根目录下的 LICENSE 文件。
  */
-package cn.duxinglan.media.impl.webrtc;
+package cn.duxinglan.media.impl.webrtc.endpoint;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
