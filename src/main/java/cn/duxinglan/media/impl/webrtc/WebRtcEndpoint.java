@@ -11,7 +11,7 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.v1;
+ package cn.duxinglan.media.impl.webrtc;
 
  import cn.duxinglan.ice.IceEndpoint;
  import cn.duxinglan.media.core.MediaSession;
@@ -19,9 +19,6 @@
  import cn.duxinglan.media.core.signaling.EndpointMessage;
  import cn.duxinglan.media.core.signaling.SignalingConnection;
  import cn.duxinglan.media.impl.TransportContext;
- import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
- import cn.duxinglan.media.impl.webrtc.WebrtcNodeDataType;
- import cn.duxinglan.media.impl.webrtc.WebrtcProcessor;
  import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.signaling.sdp.RTCSessionDescriptionInit;
  import cn.duxinglan.media.util.UUIDUtils;

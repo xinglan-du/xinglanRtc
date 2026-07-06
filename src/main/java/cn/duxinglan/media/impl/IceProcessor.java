@@ -16,7 +16,7 @@
 
  import cn.duxinglan.ice.attribute.*;
  import cn.duxinglan.ice.message.StunMessage;
- import cn.duxinglan.media.core.ChannelContext;
+ import cn.duxinglan.media.core.context.ChannelContext;
  import cn.duxinglan.media.transport.udp.InboundPacket;
  import io.netty.buffer.ByteBuf;
  import lombok.extern.slf4j.Slf4j;

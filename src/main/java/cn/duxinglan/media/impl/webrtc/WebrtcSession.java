@@ -11,10 +11,10 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.v1;
+ package cn.duxinglan.media.impl.webrtc;
 
 
- import cn.duxinglan.media.core.ChannelContext;
+ import cn.duxinglan.media.core.context.ChannelContext;
  import cn.duxinglan.media.core.MediaSession;
  import cn.duxinglan.media.core.consumer.Consumer;
  import cn.duxinglan.media.core.producer.Producer;
@@ -22,8 +22,6 @@
  import cn.duxinglan.media.core.stream.MediaSinkFactory;
  import cn.duxinglan.media.core.stream.MediaStream;
  import cn.duxinglan.media.core.stream.Router;
- import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
- import cn.duxinglan.media.impl.webrtc.SsrcGenerator;
  import cn.duxinglan.media.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.protocol.rtcp.PsFbRtcpPacket;
  import cn.duxinglan.media.protocol.rtcp.RtcpGroupPacket;

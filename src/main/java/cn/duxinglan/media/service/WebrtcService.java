@@ -15,7 +15,7 @@
 package cn.duxinglan.media.service;
 
 import cn.duxinglan.media.config.WebrtcConfig;
-import cn.duxinglan.media.core.ChannelContext;
+import cn.duxinglan.media.core.context.ChannelContext;
 import cn.duxinglan.media.core.endpoint.EndpointFactory;
 import cn.duxinglan.media.core.signaling.ISignalingChannelEvent;
 import cn.duxinglan.media.core.signaling.ProtocolType;
@@ -26,7 +26,7 @@ import cn.duxinglan.media.impl.TransportContext;
 import cn.duxinglan.media.impl.TransportContextLookup;
 import cn.duxinglan.media.impl.WebrtcTransportSession;
 import cn.duxinglan.media.impl.signaling.WsSignalingConnection;
-import cn.duxinglan.media.impl.v1.WebRtcEndpoint;
+import cn.duxinglan.media.impl.webrtc.WebRtcEndpoint;
 import cn.duxinglan.media.signaling.data.SignalingData;
 import cn.duxinglan.media.signaling.webrtc.WebsocketSignalingBootstrap;
 import cn.duxinglan.media.transport.udp.InboundPacket;

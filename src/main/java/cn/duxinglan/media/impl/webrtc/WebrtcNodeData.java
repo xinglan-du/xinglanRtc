@@ -11,9 +11,7 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.v1;
-
- import cn.duxinglan.media.impl.webrtc.WebrtcNodeDataType;
+ package cn.duxinglan.media.impl.webrtc;
 
  /**
   * 表示WebRTC节点数据的模型类。

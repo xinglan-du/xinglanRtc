@@ -15,7 +15,7 @@
 
 
  import cn.duxinglan.ice.message.StunMessage;
- import cn.duxinglan.media.core.ChannelContext;
+ import cn.duxinglan.media.core.context.ChannelContext;
  import cn.duxinglan.media.core.transport.IMediaProcessor;
  import cn.duxinglan.media.impl.dtls.DtlsContext;
  import cn.duxinglan.media.impl.dtls.SrtpProfilesType;

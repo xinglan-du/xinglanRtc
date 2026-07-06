@@ -11,7 +11,7 @@
   *
   * 详情请参阅项目根目录下的 LICENSE 文件。
   */
- package cn.duxinglan.media.impl.v1.stats;
+ package cn.duxinglan.media.impl.webrtc.stats;
 
 
  import cn.duxinglan.media.protocol.rtcp.SenderReportRtcpPacket;
