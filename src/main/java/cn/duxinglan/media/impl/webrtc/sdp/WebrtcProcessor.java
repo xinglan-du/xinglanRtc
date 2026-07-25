@@ -14,17 +14,15 @@
  package cn.duxinglan.media.impl.webrtc.sdp;
 
  import cn.duxinglan.media.impl.dtls.DTLSKeyMaterial;
- import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
- import cn.duxinglan.media.module.CacheModel;
- import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
  import cn.duxinglan.media.impl.ice.LocalIceInfo;
+ import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
+ import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
+ import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.sdp.entity.IceInfo;
  import cn.duxinglan.sdp.entity.MediaDescription;
  import cn.duxinglan.sdp.entity.SessionDescription;
- import cn.duxinglan.sdp.entity.media.Connection;
- import cn.duxinglan.sdp.entity.media.Fingerprint;
- import cn.duxinglan.sdp.entity.media.Info;
- import cn.duxinglan.sdp.entity.media.RtcpConnection;
+ import cn.duxinglan.sdp.entity.media.*;
  import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
  import cn.duxinglan.sdp.entity.rtp.RtcpFeedback;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
@@ -119,9 +117,11 @@
      private SessionDescription remoteSessionDescription;
 
 
-     private LinkedHashMap<Integer, RtpPayload> videoRtpPayloads = new LinkedHashMap<>();
+     private List<RtpPayload> videoRtpPayloads = new ArrayList<>();
 
-     private LinkedHashMap<Integer, RtpPayload> audioRtpPayloads = new LinkedHashMap<>();
+     private List<RtpPayload> audioRtpPayloads = new ArrayList<>();
+
+     private List<Extension> extMaps = new ArrayList<>();
 
      private boolean isSend = false;
 
@@ -132,6 +132,9 @@
          this.webrtcProcessorEvent = webrtcProcessorEvent;
          this.localIceInfo = new LocalIceInfo();
          initRtpPayloads();
+         initExtMap();
+
+
          log.debug("本地的ice信息ufrag：{};pwd:{}", localIceInfo.getLocalIceInfo().getUfrag(), localIceInfo.getLocalIceInfo().getPwd());
          //默认offer有一个空的数据 用于交换数据
          try {
@@ -142,6 +145,10 @@
          } catch (Exception e) {
              log.error(e.getMessage(), e);
          }
+     }
+
+     private void initExtMap() {
+         extMaps.add(Extension.TRANSMISSION_TIME_OFFSET_EXTENSION);
      }
 
      /**
@@ -248,14 +255,20 @@
          mediaDescription.setRtcpMux(WebrtcSdpDefault.defaultRtcpMux());
 
          if (mediaLineInfo.getMediaInfoType() == MediaInfoType.VIDEO) {
-             for (Map.Entry<Integer, RtpPayload> rtpPayloadEntry : videoRtpPayloads.entrySet()) {
-                 mediaDescription.addRtpPayload(rtpPayloadEntry.getValue());
+             for (RtpPayload videoRtpPayload : videoRtpPayloads) {
+                 mediaDescription.addRtpPayload(videoRtpPayload);
+             }
+             for (Extension extMap : extMaps) {
+                 if (extMap.mediaInfoType() == MediaInfoType.VIDEO){
+                     mediaDescription.addExtMap(new ExtMap(extMap.extensionId(), extMap.value()));
+                 }
              }
          }
 
          if (mediaLineInfo.getMediaInfoType() == MediaInfoType.AUDIO) {
-             for (Map.Entry<Integer, RtpPayload> rtpPayloadEntry : audioRtpPayloads.entrySet()) {
-                 mediaDescription.addRtpPayload(rtpPayloadEntry.getValue());
+             for (RtpPayload audioRtpPayload : audioRtpPayloads) {
+                 mediaDescription.addRtpPayload(audioRtpPayload);
+
              }
          }
 
@@ -461,6 +474,12 @@
              sb.append(String.format("a=fingerprint:%s %s", fingerprint.type().value, fingerprint.finger())).append("\r\n");
              sb.append(String.format("a=setup:%s", mediaVideoDescription.getSetup().type().value)).append("\r\n");
              sb.append(String.format("a=mid:%s", mediaVideoDescription.getMId().id())).append("\r\n");
+
+             mediaVideoDescription.getExtMap().forEach((key, value) -> {
+                 sb.append(String.format("a=extmap:%s %s", key, value.value())).append("\r\n");
+             });
+
+
              sb.append(String.format("a=%s", mediaVideoDescription.getMediaDirection().type().value)).append("\r\n");
              String msid = null;
              if (mediaVideoDescription.getMsid() != null) {

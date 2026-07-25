@@ -31,9 +31,7 @@ public class ExtMapLineParser extends MediaLineParser {
     @Override
     protected boolean parse(MediaDescription mediaDescription, String key, String value) {
         String[] s = value.split(" ");
-        ExtMap extMap = new ExtMap();
-        extMap.setKey(s[0]);
-        extMap.setValue(s[1]);
+        ExtMap extMap = new ExtMap(Integer.parseInt(s[0]), s[1]);
         mediaDescription.addExtMap(extMap);
         return true;
 

@@ -15,15 +15,22 @@
 package cn.duxinglan.media.impl.webrtc.sdp;
 
 import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+import cn.duxinglan.media.impl.webrtc.sdp.payload.AV1Payload;
+import cn.duxinglan.media.impl.webrtc.sdp.payload.H264Payload;
+import cn.duxinglan.media.impl.webrtc.sdp.payload.VP8Payload;
+import cn.duxinglan.media.impl.webrtc.sdp.payload.VP9Payload;
 import cn.duxinglan.sdp.entity.media.*;
-import cn.duxinglan.sdp.entity.rtp.*;
+import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
+import cn.duxinglan.sdp.entity.rtp.RtcpFeedback;
+import cn.duxinglan.sdp.entity.rtp.RtcpFeedbackType;
+import cn.duxinglan.sdp.entity.rtp.RtpPayload;
 import cn.duxinglan.sdp.entity.session.*;
 import cn.duxinglan.sdp.entity.type.*;
 import org.apache.commons.lang3.StringUtils;
 
 import java.net.Inet4Address;
 import java.net.InetAddress;
-import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -134,172 +141,69 @@ public class WebrtcSdpDefault {
     }
 
 
-    public static void defaultVideoRtpPayload(LinkedHashMap<Integer, RtpPayload> videoRtpPayloads) {
+    public static void defaultVideoRtpPayload(List<RtpPayload> videoRtpPayloads) {
         //AV1
-        RtpPayload av1RtpPayload = defaultAV1RtpPayload();
-        RtpPayload av1RtxRtpPayload = defaultAV1RtxRtpPayload();
-        videoRtpPayloads.put(av1RtpPayload.getPayloadType(), av1RtpPayload);
-        videoRtpPayloads.put(av1RtxRtpPayload.getPayloadType(), av1RtxRtpPayload);
+        RtpPayload av1RtpPayload = AV1Payload.defaultAV1RtpPayload();
+        RtpPayload av1RtxRtpPayload = AV1Payload.defaultAV1RtxRtpPayload();
+        videoRtpPayloads.add(av1RtpPayload);
+        videoRtpPayloads.add(av1RtxRtpPayload);
 
         //VP9 1
-        RtpPayload vp998RtpPayload = defaultVp9Pt98RtpPayload();
-        RtpPayload vp999RtxRtpPayload = defaultVp9Pt99RtxRtpPayload();
-        videoRtpPayloads.put(vp998RtpPayload.getPayloadType(), vp998RtpPayload);
-        videoRtpPayloads.put(vp999RtxRtpPayload.getPayloadType(), vp999RtxRtpPayload);
+        RtpPayload vp998RtpPayload = VP9Payload.defaultVp9Pt98RtpPayload();
+        RtpPayload vp999RtxRtpPayload = VP9Payload.defaultVp9Pt99RtxRtpPayload();
+        videoRtpPayloads.add(vp998RtpPayload);
+        videoRtpPayloads.add(vp999RtxRtpPayload);
         //VP9 2
-        RtpPayload vp9100RtpPayload = defaultVp9Pt100RtpPayload();
-        RtpPayload vp9101RtxRtpPayload = defaultVp9Pt101RtxRtpPayload();
-        videoRtpPayloads.put(vp9100RtpPayload.getPayloadType(), vp9100RtpPayload);
-        videoRtpPayloads.put(vp9101RtxRtpPayload.getPayloadType(), vp9101RtxRtpPayload);
+        RtpPayload vp9100RtpPayload = VP9Payload.defaultVp9Pt100RtpPayload();
+        RtpPayload vp9101RtxRtpPayload = VP9Payload.defaultVp9Pt101RtxRtpPayload();
+        videoRtpPayloads.add(vp9100RtpPayload);
+        videoRtpPayloads.add(vp9101RtxRtpPayload);
 
         //VP8
-        RtpPayload vp8RtpPayload = defaultVp8RtpPayload();
-        RtpPayload vp8RtxRtpPayload = defaultVp8RtxRtpPayload();
-        videoRtpPayloads.put(vp8RtpPayload.getPayloadType(), vp8RtpPayload);
-        videoRtpPayloads.put(vp8RtxRtpPayload.getPayloadType(), vp8RtxRtpPayload);
+        RtpPayload vp8RtpPayload = VP8Payload.defaultVp8RtpPayload();
+        RtpPayload vp8RtxRtpPayload = VP8Payload.defaultVp8RtxRtpPayload();
+        videoRtpPayloads.add(vp8RtpPayload);
+        videoRtpPayloads.add(vp8RtxRtpPayload);
 
         //H264 1
-        RtpPayload h264Pt103RtpPayload = H264RtpPlayLoadFactory.defaultH264Pt103RtpPayload();
-        RtpPayload h264Pt104RtxRtpPayload = H264RtpPlayLoadFactory.defaultH264Pt104RtxRtpPayload();
-        RtpPayload h264Pt107RtpPayload = H264RtpPlayLoadFactory.defaultH264Pt107RtpPayload();
-        RtpPayload h264Pt108RtxRtpPayload = H264RtpPlayLoadFactory.defaultH264Pt108RtxRtpPayload();
-        RtpPayload h264Pt109RtpPayload = H264RtpPlayLoadFactory.defaultH264Pt109RtpPayload();
-        RtpPayload h264Pt114RtxRtpPayload = H264RtpPlayLoadFactory.defaultH264Pt114RtxRtpPayload();
-        RtpPayload h264Pt115RtpPayload = H264RtpPlayLoadFactory.defaultH264Pt115RtpPayload();
-        RtpPayload h264Pt116RtxRtpPayload = H264RtpPlayLoadFactory.defaultH264Pt116RtxRtpPayload();
-        RtpPayload h264Pt117RtpPayload = H264RtpPlayLoadFactory.defaultH264Pt117RtpPayload();
-        RtpPayload h264Pt118RtxRtpPayload = H264RtpPlayLoadFactory.defaultH264Pt118RtxRtpPayload();
-        RtpPayload h264Pt39RtpPayload = H264RtpPlayLoadFactory.defaultH264Pt39RtpPayload();
-        RtpPayload h264Pt40RtxRtpPayload = H264RtpPlayLoadFactory.defaultH264Pt40RtxRtpPayload();
-        RtpPayload h264Pt119RtpPayload = H264RtpPlayLoadFactory.defaultH264Pt119RtpPayload();
-        RtpPayload h264Pt120RtxRtpPayload = H264RtpPlayLoadFactory.defaultH264Pt120RtxRtpPayload();
+        RtpPayload h264Pt103RtpPayload = H264Payload.defaultH264Pt103RtpPayload();
+        RtpPayload h264Pt104RtxRtpPayload = H264Payload.defaultH264Pt104RtxRtpPayload();
+        RtpPayload h264Pt107RtpPayload = H264Payload.defaultH264Pt107RtpPayload();
+        RtpPayload h264Pt108RtxRtpPayload = H264Payload.defaultH264Pt108RtxRtpPayload();
+        RtpPayload h264Pt109RtpPayload = H264Payload.defaultH264Pt109RtpPayload();
+        RtpPayload h264Pt114RtxRtpPayload = H264Payload.defaultH264Pt114RtxRtpPayload();
+        RtpPayload h264Pt115RtpPayload = H264Payload.defaultH264Pt115RtpPayload();
+        RtpPayload h264Pt116RtxRtpPayload = H264Payload.defaultH264Pt116RtxRtpPayload();
+        RtpPayload h264Pt117RtpPayload = H264Payload.defaultH264Pt117RtpPayload();
+        RtpPayload h264Pt118RtxRtpPayload = H264Payload.defaultH264Pt118RtxRtpPayload();
+        RtpPayload h264Pt39RtpPayload = H264Payload.defaultH264Pt39RtpPayload();
+        RtpPayload h264Pt40RtxRtpPayload = H264Payload.defaultH264Pt40RtxRtpPayload();
+        RtpPayload h264Pt119RtpPayload = H264Payload.defaultH264Pt119RtpPayload();
+        RtpPayload h264Pt120RtxRtpPayload = H264Payload.defaultH264Pt120RtxRtpPayload();
 
-        videoRtpPayloads.put(h264Pt103RtpPayload.getPayloadType(), h264Pt103RtpPayload);
-        videoRtpPayloads.put(h264Pt104RtxRtpPayload.getPayloadType(), h264Pt104RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt107RtpPayload.getPayloadType(), h264Pt107RtpPayload);
-        videoRtpPayloads.put(h264Pt108RtxRtpPayload.getPayloadType(), h264Pt108RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt109RtpPayload.getPayloadType(), h264Pt109RtpPayload);
-        videoRtpPayloads.put(h264Pt114RtxRtpPayload.getPayloadType(), h264Pt114RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt115RtpPayload.getPayloadType(), h264Pt115RtpPayload);
-        videoRtpPayloads.put(h264Pt116RtxRtpPayload.getPayloadType(), h264Pt116RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt117RtpPayload.getPayloadType(), h264Pt117RtpPayload);
-        videoRtpPayloads.put(h264Pt118RtxRtpPayload.getPayloadType(), h264Pt118RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt39RtpPayload.getPayloadType(), h264Pt39RtpPayload);
-        videoRtpPayloads.put(h264Pt40RtxRtpPayload.getPayloadType(), h264Pt40RtxRtpPayload);
-        videoRtpPayloads.put(h264Pt119RtpPayload.getPayloadType(), h264Pt119RtpPayload);
-        videoRtpPayloads.put(h264Pt120RtxRtpPayload.getPayloadType(), h264Pt120RtxRtpPayload);
+        videoRtpPayloads.add(h264Pt103RtpPayload);
+        videoRtpPayloads.add(h264Pt104RtxRtpPayload);
+        videoRtpPayloads.add(h264Pt107RtpPayload);
+        videoRtpPayloads.add(h264Pt108RtxRtpPayload);
+        videoRtpPayloads.add(h264Pt109RtpPayload);
+        videoRtpPayloads.add(h264Pt114RtxRtpPayload);
+        videoRtpPayloads.add(h264Pt115RtpPayload);
+        videoRtpPayloads.add(h264Pt116RtxRtpPayload);
+        videoRtpPayloads.add(h264Pt117RtpPayload);
+        videoRtpPayloads.add(h264Pt118RtxRtpPayload);
+        videoRtpPayloads.add(h264Pt39RtpPayload);
+        videoRtpPayloads.add(h264Pt40RtxRtpPayload);
+        videoRtpPayloads.add(h264Pt119RtpPayload);
+        videoRtpPayloads.add(h264Pt120RtxRtpPayload);
 
     }
 
-    public static RtpPayload defaultAV1RtpPayload() {
-        RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(45);
-        rtpPayload.setEncodingName("AV1");
-        rtpPayload.setClockRate(90000);
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
 
-        FmtpAttributes fmtpAttributes = new FmtpAttributes();
-        fmtpAttributes.putParam("level-idx", "5");
-        fmtpAttributes.putParam("profile", "0");
-        fmtpAttributes.putParam("tier", "0");
-
-        rtpPayload.setFmtp(fmtpAttributes);
-
-        return rtpPayload;
-    }
-
-    public static RtpPayload defaultAV1RtxRtpPayload() {
-        RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(46);
-        rtpPayload.setEncodingName("rtx");
-        rtpPayload.setClockRate(90000);
-        rtpPayload.setFmtp(new FmtpAttributes(45));
-        return rtpPayload;
-    }
-
-
-    public static RtpPayload defaultVp9Pt98RtpPayload() {
-        RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(98);
-        rtpPayload.setEncodingName("VP9");
-        rtpPayload.setClockRate(90000);
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
-
-        FmtpAttributes fmtpAttributes = new FmtpAttributes();
-        fmtpAttributes.putParam("profile-id", "0");
-
-        rtpPayload.setFmtp(fmtpAttributes);
-
-        return rtpPayload;
-    }
-
-    public static RtpPayload defaultVp9Pt99RtxRtpPayload() {
-        RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(99);
-        rtpPayload.setEncodingName("rtx");
-        rtpPayload.setClockRate(90000);
-        rtpPayload.setFmtp(new FmtpAttributes(98));
-        return rtpPayload;
-    }
-
-
-    public static RtpPayload defaultVp9Pt100RtpPayload() {
-        RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(100);
-        rtpPayload.setEncodingName("VP9");
-        rtpPayload.setClockRate(90000);
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
-
-        FmtpAttributes fmtpAttributes = new FmtpAttributes();
-        fmtpAttributes.putParam("profile-id", "2");
-
-        rtpPayload.setFmtp(fmtpAttributes);
-
-        return rtpPayload;
-    }
-
-    public static RtpPayload defaultVp9Pt101RtxRtpPayload() {
-        RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(99);
-        rtpPayload.setEncodingName("rtx");
-        rtpPayload.setClockRate(90000);
-        rtpPayload.setFmtp(new FmtpAttributes(100));
-        return rtpPayload;
-    }
-
-
-    public static RtpPayload defaultVp8RtpPayload() {
-        RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(96);
-        rtpPayload.setEncodingName("VP8");
-        rtpPayload.setClockRate(90000);
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
-        rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
-        return rtpPayload;
-    }
-
-    public static RtpPayload defaultVp8RtxRtpPayload() {
-        RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(97);
-        rtpPayload.setEncodingName("rtx");
-        rtpPayload.setClockRate(90000);
-        rtpPayload.setFmtp(new FmtpAttributes(96));
-        return rtpPayload;
-    }
-
-
-    public static void defaultAudioRtpPayload(LinkedHashMap<Integer, RtpPayload> audioRtpPayloads) {
+    public static void defaultAudioRtpPayload(List<RtpPayload> audioRtpPayloads) {
         RtpPayload opusRtpPayload = defaultOpus();
         RtpPayload opusRedRtpPayload = defaultOpusRed();
-        audioRtpPayloads.put(opusRtpPayload.getPayloadType(), opusRtpPayload);
-        audioRtpPayloads.put(opusRedRtpPayload.getPayloadType(), opusRedRtpPayload);
+        audioRtpPayloads.add( opusRtpPayload);
+        audioRtpPayloads.add( opusRedRtpPayload);
 
     }
 

@@ -14,6 +14,7 @@
  */
 package cn.duxinglan.media.impl.webrtc;
 
+import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
 import cn.duxinglan.sdp.entity.rtp.RtpPayload;
 import cn.duxinglan.sdp.entity.ssrc.SSRC;
 import cn.duxinglan.sdp.entity.ssrc.SsrcGroup;
@@ -77,6 +78,9 @@ public class MediaLineInfo {
      */
     private Info readInfo;
 
+
+    private Map<Integer, Extension> extensionMap = new HashMap<>();
+
     public MediaLineInfo(MediaInfoType mediaInfoType, String mid, boolean sendOnly, boolean readOnly) {
         this.mediaInfoType = mediaInfoType;
         this.mid = mid;
@@ -87,6 +91,11 @@ public class MediaLineInfo {
 
     public void closeSender() {
         this.sendOnly = false;
+    }
+
+
+    public void addExtension(Extension extension) {
+        extensionMap.put(extension.extensionId(), extension);
     }
 
 
