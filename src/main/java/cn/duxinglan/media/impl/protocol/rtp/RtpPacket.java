@@ -13,6 +13,7 @@
   */
  package cn.duxinglan.media.impl.protocol.rtp;
 
+ import cn.duxinglan.media.impl.protocol.srtp.SrtpUtils;
  import cn.duxinglan.media.transport.udp.BasePacket;
  import io.netty.buffer.ByteBuf;
  import lombok.Data;
@@ -98,7 +99,10 @@
       */
      private final List<Long> csrcList = new ArrayList<>();
 
-     private final List<RtpExtension> extensionList = new ArrayList<>();
+     /**
+      * RTP 固定头之后的头部扩展块，包含解析后的扩展元素信息。
+      */
+     private RtpExtension rtpExtension;
 
      /**
       * 表示 RTP 数据包的载荷数据。
@@ -113,14 +117,27 @@
      }
 
 
+     /**
+      * 根据当前 CSRC 列表和 Header Extension 计算 RTP 头部长度。
+      *
+      * @return RTP 头部总字节数，不包含媒体 payload
+      */
      public int getHeaderLength() {
-         //TODO 这里暂时没有任何扩展所以可以写死
-         return 12;
+         int headerLength = SrtpUtils.RTP_HEADER_LENGTH + csrcList.size() * 4;
+         if (rtpExtension != null) {
+             headerLength += 4 + rtpExtension.getLengthInWords() * 4;
+         }
+         return headerLength;
      }
 
 
+     /**
+      * 添加解析得到的 RTP Header Extension 块。
+      *
+      * @param rtpExtension RTP Header Extension 块
+      */
      public void addExtension(RtpExtension rtpExtension) {
-         extensionList.add(rtpExtension);
+         this.rtpExtension = rtpExtension;
      }
 
 

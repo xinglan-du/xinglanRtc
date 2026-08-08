@@ -258,8 +258,8 @@
              for (RtpPayload videoRtpPayload : videoRtpPayloads) {
                  mediaDescription.addRtpPayload(videoRtpPayload);
              }
-             for (Extension extMap : extMaps) {
-                 if (extMap.mediaInfoType() == MediaInfoType.VIDEO){
+             for (Extension extMap : mediaLineInfo.getExtensionMap().values()) {
+                 if (extMap.mediaInfoType() == MediaInfoType.VIDEO) {
                      mediaDescription.addExtMap(new ExtMap(extMap.extensionId(), extMap.value()));
                  }
              }
@@ -303,11 +303,21 @@
 
      private void addWebrtcSenderProcessor(MediaLineInfo mediaLineInfo) {
          if (!mediaLineInfoMap.containsKey(mediaLineInfo.getMid())) {
+             for (Extension extension : extMaps) {
+                 if (extension.mediaInfoType() == mediaLineInfo.getMediaInfoType()) {
+                     mediaLineInfo.addExtension(extension);
+                 }
+             }
              log.debug("添加一个sdp行");
              mediaLineInfoMap.put(mediaLineInfo.getMid(), mediaLineInfo);
          }
      }
 
+     /**
+      * 将远端 SDP 媒体行转换为接收方向的结构化媒体参数。
+      *
+      * @param mediaDescription 远端 SDP 媒体描述
+      */
      private void addWebrtcReadProcessor(MediaDescription mediaDescription) {
          boolean isAdd = false;
          MediaInfoType type = mediaDescription.getInfo().type();
@@ -333,6 +343,8 @@
          readInfo.setSsrcMap(ssrcMap);
          readInfo.setRtpPayloads(mediaDescription.getRtpPayloads());
          readInfo.setSsrcGroups(mediaDescription.getSsrcGroups());
+         mediaDescription.getExtMap().forEach((id, extMap) ->
+                 mediaLineInfo.addExtension(new Extension(id, extMap.value(), type)));
          mediaLineInfo.setReadInfo(readInfo);
          if (isAdd) {
              webrtcProcessorEvent.onAddWebrtcProducer(mediaLineInfo);
@@ -378,10 +390,22 @@
      }
 
 
+     /**
+      * 为下行媒体创建发送方向配置，并加入当前支持的 Header Extension 映射。
+      *
+      * @param type 媒体类型
+      * @param info 下行媒体参数
+      * @return 新建的发送媒体行
+      */
      public MediaLineInfo onAddSendMediaLineInfo(MediaInfoType type, MediaLineInfo.Info info) {
          MediaLineInfo mediaLineInfo;
          synchronized (lock) {
              mediaLineInfo = new MediaLineInfo(type, getMid(), true, false);
+             for (Extension extension : extMaps) {
+                 if (extension.mediaInfoType() == type) {
+                     mediaLineInfo.addExtension(extension);
+                 }
+             }
              mediaLineInfo.setSendInfo(info);
              mediaLineInfoMap.put(mediaLineInfo.getMid(), mediaLineInfo);
              isUpdateMediaLine = true;

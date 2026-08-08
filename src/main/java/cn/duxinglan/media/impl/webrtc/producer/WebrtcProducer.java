@@ -18,6 +18,7 @@
  import cn.duxinglan.media.core.stream.MediaSink;
  import cn.duxinglan.media.impl.protocol.rtcp.*;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
  import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
  import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
@@ -33,6 +34,9 @@
  import java.util.concurrent.ConcurrentHashMap;
  import java.util.concurrent.CopyOnWriteArrayList;
 
+ /**
+  * 接收上行 WebRTC 媒体包并将结构化 RTP 数据发布到媒体路由。
+  */
  @Slf4j
  public class WebrtcProducer implements Producer {
 
@@ -45,6 +49,12 @@
      @Getter
      private final MediaLineInfo.Info info;
 
+     /**
+      * 上行媒体方向通过远端 SDP 协商得到的 Header Extension ID 映射。
+      */
+     @Getter
+     private final Map<Integer, Extension> extensionMap;
+
      private final long[] ssrcs;
 
      private final List<MediaSink> sinks = new CopyOnWriteArrayList<>();
@@ -53,10 +63,21 @@
 
      private final Map<Long, InboundRtpStreamStats> inboundRtpStreams = new ConcurrentHashMap<>();
 
-     public WebrtcProducer(MediaInfoType mediaInfoType, String mediaId, MediaLineInfo.Info info, ProducerEvent producerEvent) {
+     /**
+      * 创建 WebRTC 上行生产者。
+      *
+      * @param mediaInfoType 媒体类型
+      * @param mediaId       媒体行标识
+      * @param info          上行媒体参数
+      * @param extensionMap  上行 SDP Header Extension ID 映射
+      * @param producerEvent 生产者事件接收方
+      */
+     public WebrtcProducer(MediaInfoType mediaInfoType, String mediaId, MediaLineInfo.Info info,
+                           Map<Integer, Extension> extensionMap, ProducerEvent producerEvent) {
          this.mediaInfoType = mediaInfoType;
          this.mediaId = mediaId;
          this.info = info;
+         this.extensionMap = Map.copyOf(extensionMap);
          this.producerEvent = producerEvent;
          this.ssrcs = this.info.getSsrcMap().keySet().stream()
                  .mapToLong(Long::longValue)

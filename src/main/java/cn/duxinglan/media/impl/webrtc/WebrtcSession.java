@@ -274,7 +274,8 @@
              if (mediaLine.isReadOnly()) {
                  //代表一个媒体数据接受单元
                  MediaLineInfo.Info readInfo = mediaLine.getReadInfo();
-                 WebrtcProducer webrtcProducer = new WebrtcProducer(mediaLine.getMediaInfoType(), mediaLine.getMid(), readInfo, this);
+                 WebrtcProducer webrtcProducer = new WebrtcProducer(mediaLine.getMediaInfoType(), mediaLine.getMid(),
+                         readInfo, mediaLine.getExtensionMap(), this);
                  for (long ssrc : webrtcProducer.getSsrc()) {
                      addProduces(ssrc, webrtcProducer);
                  }
@@ -320,7 +321,9 @@
              MediaInfoType mediaInfoType = webrtcProducer.getMediaInfoType();
              MediaLineInfo.Info readInfo = webrtcProducer.getInfo();
              MediaLineInfo mediaLineInfo = sessionEvent.onAddSendMediaLineInfo(mediaInfoType, transformedInfo(readInfo));
-             WebrtcConsumer webrtcConsumer = new WebrtcConsumer(mediaLineInfo.getMediaInfoType(), mediaLineInfo.getMid(), mediaLineInfo.getSendInfo(), this);
+             WebrtcConsumer webrtcConsumer = new WebrtcConsumer(mediaLineInfo.getMediaInfoType(),
+                     mediaLineInfo.getMid(), mediaLineInfo.getSendInfo(),
+                     mediaLineInfo.getExtensionMap(), this);
              long[] ssrcs = webrtcConsumer.getSsrcs();
              for (long ssrc : ssrcs) {
                  consumers.put(ssrc, webrtcConsumer);

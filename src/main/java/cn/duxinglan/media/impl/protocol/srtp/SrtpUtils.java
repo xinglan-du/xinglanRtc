@@ -32,18 +32,25 @@
 
      public static final int RTP_HEADER_LENGTH = 12;
 
-
+     /**
+      * 判断给定的RTP数据包头部是否包含扩展位。
+      * 该方法依据RTP协议规范，检查首字节中的扩展位（X位）是否被置为1。
+      *
+      * @param data 包含RTP数据包的ByteBuf对象，不能为null，且其可读字节数至少为1
+      * @return 如果RTP头部包含扩展位，则返回true；否则返回false
+      */
      public static boolean hasHeaderExtension(ByteBuf data) {
          int firstByte = data.getUnsignedByte(0);
          return ((firstByte >> 4) & 0x01) == 1;
      }
 
-
-     public static int getExtensionLength(ByteBuf data) {
-         int length = data.getUnsignedShort(RTP_HEADER_LENGTH + 2);
-         return 4 + length * 4;
+     public static int getCsrcCount(ByteBuf data) {
+         if (data.readableBytes() < 1) {
+             throw new IllegalArgumentException("RTP报文长度不足，无法读取CSRC数量");
+         }
+         int firstByte = data.getUnsignedByte(0);
+         return firstByte & 0x0F;
      }
-
 
      public static int getSequenceNumber(ByteBuf data) {
          return data.getUnsignedShort(2);
@@ -108,5 +115,21 @@
 
      public static long getRtpSsrc(ByteBuf data) {
          return data.getUnsignedInt(8);
+     }
+
+
+     public static int getHeaderLength(ByteBuf data) {
+         //默认是12字节的头长度
+         int headerLength = SrtpUtils.RTP_HEADER_LENGTH;
+         int csrcCount = getCsrcCount(data);
+         //如果csrcCount大于0，说明有CSRC字段，需要加上4个字节的长度
+         headerLength += csrcCount * 4;
+         if (hasHeaderExtension(data)) {
+             //如果存在头部扩展，需要加上扩展头的长度
+             //读取当前的扩展头 扩展头为4字节 其中后2个字节是长度 直接读取即可
+             int extensionLength = data.getUnsignedShort(headerLength + 2);
+             headerLength += 4 + (extensionLength * 4);
+         }
+         return headerLength;
      }
  }

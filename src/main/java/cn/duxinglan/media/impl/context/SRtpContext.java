@@ -193,15 +193,8 @@
          int decryptLength = data.readableBytes() - this.authTagLength;
          ByteBuf decryptByteBuf = Unpooled.buffer(decryptLength);
 
-         //默认状态下没有扩展，也就是没有长度
-         int headerLength = SrtpUtils.RTP_HEADER_LENGTH;
-
-         //将明文传输的数据头写入解密缓冲区
-         if (SrtpUtils.hasHeaderExtension(data)) {
-             //如果这个数据有扩展，将扩展的数据的长度添加到明文长度中
-             headerLength += SrtpUtils.getExtensionLength(data);
-         }
-
+         //获取当前包的明文头长度
+         int headerLength = SrtpUtils.getHeaderLength(data);
          decryptByteBuf.writeBytes(data, 0, headerLength);
          //读取当前的序列号，用于解密
          int sequenceNumber = SrtpUtils.getSequenceNumber(data);
@@ -214,13 +207,24 @@
          return decryptByteBuf;
      }
 
-
+     /**
+      * 加密 RTP 数据包的负载，并在包尾追加认证标签。
+      *
+      * @param decryptByteBuf 包含明文 RTP 数据包的输入缓冲区，不推进其读索引
+      * @param encryptBytebuf 接收 SRTP 数据包的输出缓冲区
+      * @throws InvalidAlgorithmParameterException 如果加密算法参数无效
+      * @throws ShortBufferException 如果输出缓冲区容量不足
+      * @throws IllegalBlockSizeException 如果输入数据块大小非法
+      * @throws BadPaddingException 如果填充机制检测到错误数据
+      * @throws InvalidKeyException 如果加密密钥无效
+      */
      public void encrypt(ByteBuf decryptByteBuf, ByteBuf encryptBytebuf) throws InvalidAlgorithmParameterException, ShortBufferException, IllegalBlockSizeException, BadPaddingException, InvalidKeyException {
-
-         encryptBytebuf.writeBytes(decryptByteBuf, 0, SrtpUtils.RTP_HEADER_LENGTH);
+         // CSRC 列表和 RTP 头扩展保持明文，仅加密其后的媒体负载
+         int headerLength = SrtpUtils.getHeaderLength(decryptByteBuf);
+         encryptBytebuf.writeBytes(decryptByteBuf, 0, headerLength);
          int sequenceNumber = decryptByteBuf.getUnsignedShort(2);
-         int payloadLength = decryptByteBuf.readableBytes() - SrtpUtils.RTP_HEADER_LENGTH;
-         int i = calculationPayload(decryptByteBuf.nioBuffer(SrtpUtils.RTP_HEADER_LENGTH, payloadLength), encryptBytebuf.nioBuffer(SrtpUtils.RTP_HEADER_LENGTH, payloadLength), sequenceNumber);
+         int payloadLength = decryptByteBuf.readableBytes() - headerLength;
+         int i = calculationPayload(decryptByteBuf.nioBuffer(headerLength, payloadLength), encryptBytebuf.nioBuffer(headerLength, payloadLength), sequenceNumber);
          encryptBytebuf.writerIndex(encryptBytebuf.writerIndex() + i);
          int roc = guessPacketRoc(sequenceNumber);
          int length = decryptByteBuf.readableBytes();

@@ -21,7 +21,10 @@ import cn.duxinglan.sdp.entity.ssrc.SsrcGroup;
 import cn.duxinglan.sdp.entity.type.MediaInfoType;
 import lombok.Data;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * 表示媒体线路信息的类，封装了媒体类型、标识符及媒体配置信息。
@@ -78,7 +81,9 @@ public class MediaLineInfo {
      */
     private Info readInfo;
 
-
+    /**
+     * 扩展映射表，键为扩展标识符，值为对应的扩展对象。
+     */
     private Map<Integer, Extension> extensionMap = new HashMap<>();
 
     public MediaLineInfo(MediaInfoType mediaInfoType, String mid, boolean sendOnly, boolean readOnly) {
@@ -144,5 +149,6 @@ public class MediaLineInfo {
          * 2. 在 RTP 会话中实现负载类型的动态适配和匹配。
          */
         private Map<Integer, RtpPayload> rtpPayloads;
+
     }
 }
