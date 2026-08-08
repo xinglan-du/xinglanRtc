@@ -19,6 +19,8 @@
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.transport.udp.InboundPacket;
  import io.netty.buffer.ByteBuf;
+ import io.netty.buffer.ByteBufUtil;
+ import io.netty.util.internal.StringUtil;
  import lombok.extern.slf4j.Slf4j;
  import org.jspecify.annotations.NonNull;
 
@@ -63,6 +65,11 @@
       * @throws UnsupportedOperationException 如果 RTP 数据包包含扩展字段或 CSRC 列表，当前方法将抛出该异常。
       */
      public RtpPacket parseBytebufToRtpPacket(ByteBuf byteBuf) {
+
+         if (log.isTraceEnabled()) {
+             log.trace("{}", ByteBufUtil.prettyHexDump(byteBuf));
+         }
+
          byteBuf.markReaderIndex();
          byte versionAndPaddingAndExtensionAndeCC = byteBuf.readByte();
          byte version = (byte) ((versionAndPaddingAndExtensionAndeCC >> 6) & 0x03);  // 高 2 bit
@@ -76,15 +83,15 @@
          long timestamp = byteBuf.readUnsignedInt();
          long ssrc = byteBuf.readUnsignedInt();
 
-         if (extension != 0) {
-             throw new UnsupportedOperationException(
-                     "暂时不支持扩展");
-         }
-
          if (csrcCount != 0) {
              throw new UnsupportedOperationException(
                      "暂时不支持CSRC");
          }
+
+         if (extension == 1) {
+             parseExtension(byteBuf);
+         }
+
 
          ByteBuf payload = byteBuf.readSlice(byteBuf.readableBytes());
 
@@ -104,5 +111,11 @@
 
          byteBuf.resetReaderIndex();
          return rtpPacket;
+     }
+
+     private void parseExtension(ByteBuf byteBuf) {
+         int i = byteBuf.readUnsignedShort();
+         int i1 = byteBuf.readUnsignedShort();
+         log.info("profile:{},length:{}", StringUtil.byteToHexString(i), StringUtil.byteToHexString(i1));
      }
  }

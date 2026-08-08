@@ -98,6 +98,8 @@
       */
      private final List<Long> csrcList = new ArrayList<>();
 
+     private final List<RtpExtension> extensionList = new ArrayList<>();
+
      /**
       * 表示 RTP 数据包的载荷数据。
       * 该字段为一个字节缓冲区 (ByteBuf)，用于存储 RTP 数据包中的实际媒体数据内容。
@@ -114,6 +116,11 @@
      public int getHeaderLength() {
          //TODO 这里暂时没有任何扩展所以可以写死
          return 12;
+     }
+
+
+     public void addExtension(RtpExtension rtpExtension) {
+         extensionList.add(rtpExtension);
      }
 
 

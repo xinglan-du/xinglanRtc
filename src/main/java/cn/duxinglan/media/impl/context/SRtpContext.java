@@ -42,7 +42,6 @@
  @Slf4j
  public class SRtpContext {
 
-     public static final int RTP_HEADER_LENGTH = 12;
 
      private final long ssrc;
 
@@ -189,23 +188,39 @@
       * @throws InvalidKeyException                如果使用的密钥无效。
       */
      public ByteBuf decrypt(ByteBuf data) throws InvalidAlgorithmParameterException, ShortBufferException, IllegalBlockSizeException, BadPaddingException, InvalidKeyException {
+
+         //获取到解密后需要的数据长度，包括明文传输的数据头,就是去掉auth的长度
          int decryptLength = data.readableBytes() - this.authTagLength;
          ByteBuf decryptByteBuf = Unpooled.buffer(decryptLength);
-         decryptByteBuf.writeBytes(data, 0, RTP_HEADER_LENGTH);
-         int sequenceNumber = data.getUnsignedShort(2);
-         int payloadLength = decryptLength - RTP_HEADER_LENGTH;
-         int i = calculationPayload(data.nioBuffer(RTP_HEADER_LENGTH, payloadLength), decryptByteBuf.nioBuffer(RTP_HEADER_LENGTH, payloadLength), sequenceNumber);
+
+         //默认状态下没有扩展，也就是没有长度
+         int headerLength = SrtpUtils.RTP_HEADER_LENGTH;
+
+         //将明文传输的数据头写入解密缓冲区
+         if (SrtpUtils.hasHeaderExtension(data)) {
+             //如果这个数据有扩展，将扩展的数据的长度添加到明文长度中
+             headerLength += SrtpUtils.getExtensionLength(data);
+         }
+
+         decryptByteBuf.writeBytes(data, 0, headerLength);
+         //读取当前的序列号，用于解密
+         int sequenceNumber = SrtpUtils.getSequenceNumber(data);
+         //获取实际加密的载荷长度
+         int payloadLength = decryptLength - headerLength;
+         //进行解密
+         int i = calculationPayload(data.nioBuffer(headerLength, payloadLength), decryptByteBuf.nioBuffer(headerLength, payloadLength), sequenceNumber);
          decryptByteBuf.writerIndex(decryptByteBuf.writerIndex() + i);
          lastSeq = sequenceNumber;
          return decryptByteBuf;
      }
 
+
      public void encrypt(ByteBuf decryptByteBuf, ByteBuf encryptBytebuf) throws InvalidAlgorithmParameterException, ShortBufferException, IllegalBlockSizeException, BadPaddingException, InvalidKeyException {
 
-         encryptBytebuf.writeBytes(decryptByteBuf, 0, RTP_HEADER_LENGTH);
+         encryptBytebuf.writeBytes(decryptByteBuf, 0, SrtpUtils.RTP_HEADER_LENGTH);
          int sequenceNumber = decryptByteBuf.getUnsignedShort(2);
-         int payloadLength = decryptByteBuf.readableBytes() - RTP_HEADER_LENGTH;
-         int i = calculationPayload(decryptByteBuf.nioBuffer(RTP_HEADER_LENGTH, payloadLength), encryptBytebuf.nioBuffer(RTP_HEADER_LENGTH, payloadLength), sequenceNumber);
+         int payloadLength = decryptByteBuf.readableBytes() - SrtpUtils.RTP_HEADER_LENGTH;
+         int i = calculationPayload(decryptByteBuf.nioBuffer(SrtpUtils.RTP_HEADER_LENGTH, payloadLength), encryptBytebuf.nioBuffer(SrtpUtils.RTP_HEADER_LENGTH, payloadLength), sequenceNumber);
          encryptBytebuf.writerIndex(encryptBytebuf.writerIndex() + i);
          int roc = guessPacketRoc(sequenceNumber);
          int length = decryptByteBuf.readableBytes();

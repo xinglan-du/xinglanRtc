@@ -30,6 +30,24 @@
  @Slf4j
  public class SrtpUtils {
 
+     public static final int RTP_HEADER_LENGTH = 12;
+
+
+     public static boolean hasHeaderExtension(ByteBuf data) {
+         int firstByte = data.getUnsignedByte(0);
+         return ((firstByte >> 4) & 0x01) == 1;
+     }
+
+
+     public static int getExtensionLength(ByteBuf data) {
+         int length = data.getUnsignedShort(RTP_HEADER_LENGTH + 2);
+         return 4 + length * 4;
+     }
+
+
+     public static int getSequenceNumber(ByteBuf data) {
+         return data.getUnsignedShort(2);
+     }
 
      /**
       * 计算 SRTP Auth Tag（支持 DirectByteBuffer）
