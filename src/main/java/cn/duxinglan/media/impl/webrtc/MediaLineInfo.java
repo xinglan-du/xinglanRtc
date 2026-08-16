@@ -14,6 +14,8 @@
  */
 package cn.duxinglan.media.impl.webrtc;
 
+import cn.duxinglan.media.impl.context.InboundMediaContext;
+import cn.duxinglan.media.impl.context.OutboundMediaContext;
 import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
 import cn.duxinglan.sdp.entity.rtp.RtpPayload;
 import cn.duxinglan.sdp.entity.ssrc.SSRC;
@@ -86,6 +88,10 @@ public class MediaLineInfo {
      */
     private Map<Integer, Extension> extensionMap = new HashMap<>();
 
+
+    private final MediaLineOutboundContext outboundContext = new MediaLineOutboundContext();
+    private final MediaLineInboundContext inboundContext = new MediaLineInboundContext();
+
     public MediaLineInfo(MediaInfoType mediaInfoType, String mid, boolean sendOnly, boolean readOnly) {
         this.mediaInfoType = mediaInfoType;
         this.mid = mid;
@@ -150,5 +156,52 @@ public class MediaLineInfo {
          */
         private Map<Integer, RtpPayload> rtpPayloads;
 
+    }
+
+
+    public class MediaLineOutboundContext implements OutboundMediaContext.OutboundMediaLineContext {
+
+        @Override
+        public Info getSendInfo() {
+            return sendInfo;
+        }
+
+        @Override
+        public Map<Integer, Extension> getExtensionMap() {
+            return extensionMap;
+        }
+    }
+
+
+    public class MediaLineInboundContext implements InboundMediaContext.InboundMediaLineContext {
+
+        private long[] ssrcs;
+
+
+        @Override
+        public long[] getSsrcs() {
+            if (ssrcs == null) {
+                ssrcs = readInfo.getSsrcMap().keySet().stream()
+                        .mapToLong(Long::longValue)
+                        .toArray();
+            }
+            return ssrcs;
+        }
+
+
+        @Override
+        public long getMainSsrc() {
+            return getSsrcs()[0];
+        }
+
+        @Override
+        public MediaInfoType getMediaInfoType() {
+            return mediaInfoType;
+        }
+
+        @Override
+        public Info getInfo() {
+            return readInfo;
+        }
     }
 }

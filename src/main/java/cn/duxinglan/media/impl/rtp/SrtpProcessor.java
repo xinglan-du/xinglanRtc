@@ -87,7 +87,7 @@
      public ByteBuf sendProcess(ChannelContext channelContext, RtpPacket rtpPacket) {
          ByteBuf decryptByteBuf = channelContext.allocateByteBuf();
          rtpProcessor.sendProcess(rtpPacket, decryptByteBuf);
-         //这里要对rtcp进行加密
+         //这里要对rtp进行加密
          long ssrc = rtpPacket.getSsrc();
          SRtpContext srtpContext = srtpContextFactory.getServerSrtpContext(ssrc);
 

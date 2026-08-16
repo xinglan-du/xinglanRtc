@@ -40,6 +40,7 @@
       */
      private final MediaSession session;
 
+
      /**
       * 创建 RTP 处理器。
       *
@@ -78,19 +79,12 @@
      public void sendProcess(RtpPacket rtpPacket, ByteBuf buffer) {
          List<Long> csrcList = rtpPacket.getCsrcList();
          int csrcCount = csrcList.size();
+         //读取当前的扩展单元
          RtpExtension rtpExtension = rtpPacket.getRtpExtension();
-         int extensionFlag;
-         byte[] extensionData = null;
-         if (rtpExtension == null) {
-             extensionFlag = 0;
-         }else {
-             extensionFlag = 1;
-             extensionData = RtpExtensionUtils.encodeData(rtpExtension);
-         }
-
+         byte extension = rtpPacket.getExtension();
          byte one = (byte) ((rtpPacket.getVersion() & 0x03) << 6
                  | (rtpPacket.getPadding() & 0x01) << 5
-                 | (extensionFlag & 0x01) << 4
+                 | (extension & 0x01) << 4
                  | (csrcCount & 0x0F));
          byte two = (byte) (((rtpPacket.getMarker() & 0x01) << 7) | (rtpPacket.getPayloadType() & 0x7F));
          buffer.writeByte(one);
@@ -106,6 +100,7 @@
 
          // 发送时从结构化扩展元素重新编码，不复用上行报文中的原始扩展字节
          if (rtpExtension != null) {
+             byte[] extensionData = RtpExtensionUtils.encodeData(rtpExtension);
              buffer.writeShort(rtpExtension.getProfileType().getProfile());
              buffer.writeShort(extensionData.length / 4);
              buffer.writeBytes(extensionData);

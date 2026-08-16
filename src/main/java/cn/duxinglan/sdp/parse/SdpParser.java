@@ -69,7 +69,7 @@ public class SdpParser {
             };
 
             if (!isResolve) {
-                log.warn("当前数据行未解析:{}", line);
+                log.debug("当前数据行未解析:{}", line);
             }
         }
 

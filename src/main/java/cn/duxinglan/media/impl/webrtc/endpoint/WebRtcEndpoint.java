@@ -18,17 +18,18 @@
  import cn.duxinglan.media.core.endpoint.Endpoint;
  import cn.duxinglan.media.core.signaling.SignalingConnection;
  import cn.duxinglan.media.impl.TransportContext;
- import cn.duxinglan.media.impl.webrtc.*;
+ import cn.duxinglan.media.impl.context.InboundMediaContext;
+ import cn.duxinglan.media.impl.context.MediaContext;
+ import cn.duxinglan.media.impl.context.OutboundMediaContext;
+ import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
+ import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.media.impl.webrtc.WebrtcSession;
  import cn.duxinglan.media.impl.webrtc.sdp.WebrtcProcessor;
  import cn.duxinglan.media.module.CacheModel;
- import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
  import cn.duxinglan.media.util.UUIDUtils;
  import cn.duxinglan.sdp.entity.IceInfo;
- import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import com.fasterxml.jackson.databind.ObjectMapper;
  import lombok.extern.slf4j.Slf4j;
-
- import java.util.Collection;
 
  /**
   * WebRtcEndpoint 类是一个实现 WebRTC 通信的端点，它通过集成多个接口（Endpoint, WebrtcProcessor.IWebrtcProcessorEvent, WebrtcSession.SessionEvent），
@@ -141,15 +142,27 @@
 
 
      @Override
-     public void onRemoteMediaLinesParsed(Collection<MediaLineInfo> mediaLines) {
+     public void onRemoteMediaLinesParsed(MediaContext mediaContext) {
          log.info("接收到全量的媒体行更新");
-         webrtcSession.onMediaLinesParsed(mediaLines);
+         webrtcSession.onMediaLinesParsed(mediaContext);
      }
 
 
+/*
      @Override
      public MediaLineInfo onAddSendMediaLineInfo(MediaInfoType type, MediaLineInfo.Info info) {
          return webrtcProcessor.onAddSendMediaLineInfo(type, info);
+     }
+*/
+
+     @Override
+     public OutboundMediaContext getOutboundMediaContext() {
+         return webrtcProcessor.getOutboundMediaContext();
+     }
+
+     @Override
+     public InboundMediaContext getInboundMediaContext() {
+         return webrtcProcessor.getInboundProcessor();
      }
 
 

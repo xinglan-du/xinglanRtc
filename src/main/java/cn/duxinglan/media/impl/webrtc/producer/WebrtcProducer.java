@@ -16,17 +16,18 @@
 
  import cn.duxinglan.media.core.producer.Producer;
  import cn.duxinglan.media.core.stream.MediaSink;
- import cn.duxinglan.media.impl.protocol.rtcp.*;
- import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
- import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
- import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
- import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
+ import cn.duxinglan.media.impl.context.InboundMediaContext;
  import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
+ import cn.duxinglan.media.impl.protocol.rtcp.*;
+ import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
+ import cn.duxinglan.media.impl.protocol.rtp.RtpExtension;
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
+ import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
+ import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
  import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
- import lombok.Getter;
  import lombok.extern.slf4j.Slf4j;
 
  import java.util.List;
@@ -40,22 +41,6 @@
  @Slf4j
  public class WebrtcProducer implements Producer {
 
-     @Getter
-     private final MediaInfoType mediaInfoType;
-
-     @Getter
-     private final String mediaId;
-
-     @Getter
-     private final MediaLineInfo.Info info;
-
-     /**
-      * 上行媒体方向通过远端 SDP 协商得到的 Header Extension ID 映射。
-      */
-     @Getter
-     private final Map<Integer, Extension> extensionMap;
-
-     private final long[] ssrcs;
 
      private final List<MediaSink> sinks = new CopyOnWriteArrayList<>();
 
@@ -63,39 +48,44 @@
 
      private final Map<Long, InboundRtpStreamStats> inboundRtpStreams = new ConcurrentHashMap<>();
 
+     private final InboundMediaContext inboundMediaContext;
+
+     private final InboundMediaContext.InboundMediaLineContext inboundMediaLineContext;
+
      /**
       * 创建 WebRTC 上行生产者。
       *
-      * @param mediaInfoType 媒体类型
-      * @param mediaId       媒体行标识
-      * @param info          上行媒体参数
-      * @param extensionMap  上行 SDP Header Extension ID 映射
       * @param producerEvent 生产者事件接收方
       */
-     public WebrtcProducer(MediaInfoType mediaInfoType, String mediaId, MediaLineInfo.Info info,
-                           Map<Integer, Extension> extensionMap, ProducerEvent producerEvent) {
-         this.mediaInfoType = mediaInfoType;
-         this.mediaId = mediaId;
-         this.info = info;
-         this.extensionMap = Map.copyOf(extensionMap);
+     public WebrtcProducer(InboundMediaContext inboundMediaContext, InboundMediaContext.InboundMediaLineContext inboundMediaLineContext,
+                           ProducerEvent producerEvent) {
+         this.inboundMediaContext = inboundMediaContext;
+         this.inboundMediaLineContext = inboundMediaLineContext;
          this.producerEvent = producerEvent;
-         this.ssrcs = this.info.getSsrcMap().keySet().stream()
-                 .mapToLong(Long::longValue)
-                 .toArray();
-         log.info("创建一个媒体生产者，接受的ssrc:{}", ssrcs[0]);
+
+         log.info("创建一个媒体生产者，接受的ssrc:{}", inboundMediaLineContext.getMainSsrc());
      }
 
      @Override
      public long[] getSsrc() {
-         return ssrcs;
+         return inboundMediaLineContext.getSsrcs();
      }
 
      @Override
      public void onRtpPacket(ChannelInRtpPacket channelInRtpPacket) {
          RtpPacket rtpPacket = channelInRtpPacket.getRtpPacket();
-         InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(rtpPacket.getSsrc(), aLong -> new InboundRtpStreamStats(aLong, info.getRtpPayloads()));
+         InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(rtpPacket.getSsrc(), aLong -> new InboundRtpStreamStats(aLong, inboundMediaLineContext.getInfo().getRtpPayloads()));
          inboundRtpStreamStats.onRtpPacket(channelInRtpPacket);
          rtcToMainPacket(rtpPacket);
+
+         //这里要将扩展转换成不和id进行绑定的资源，方便后续业务对数据进行处理
+         RtpExtension rtpExtension = rtpPacket.getRtpExtension();
+         if (rtpExtension != null) {
+             for (ExtensionElement extensionElement : rtpExtension.getExtensionElements()) {
+                 //这里要进行转换
+             }
+         }
+
          for (MediaSink sink : sinks) {
              sink.onRtpPacket(rtpPacket);
          }
@@ -105,7 +95,7 @@
      public void onRtcpPacket(RtcpPacket rtcpPacket) {
          if (rtcpPacket instanceof SenderReportRtcpPacket senderReportRtcpPacket) {
              long ssrc = senderReportRtcpPacket.getSsrc();
-             InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(ssrc, aLong -> new InboundRtpStreamStats(aLong, info.getRtpPayloads()));
+             InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(ssrc, aLong -> new InboundRtpStreamStats(aLong, inboundMediaLineContext.getInfo().getRtpPayloads()));
              inboundRtpStreamStats.onSenderReport(senderReportRtcpPacket);
          }
      }
@@ -162,7 +152,7 @@
 
      private RtpPacket rtcToMainPacket(RtpPacket rtpPacket) {
          int payloadType = rtpPacket.getPayloadType();
-         RtpPayload rtpPayload = info.getRtpPayloads().get(payloadType);
+         RtpPayload rtpPayload = inboundMediaLineContext.getInfo().getRtpPayloads().get(payloadType);
          FmtpAttributes fmtp = rtpPayload.getFmtp();
          //这个是重传消息
          if (fmtp != null && fmtp.getAssociatedPayloadType() != null) {
@@ -184,12 +174,20 @@
          psFbRtcpPacket.setPayloadType(RtcpPayloadType.PSFB.value);
          psFbRtcpPacket.setLength(2);
          psFbRtcpPacket.setSenderSsrc(1);
-         psFbRtcpPacket.setMediaSsrc(ssrcs[0]);
+         psFbRtcpPacket.setMediaSsrc(inboundMediaLineContext.getMainSsrc());
          this.producerEvent.onRtcpPacket(new RtcpGroupPacket(psFbRtcpPacket));
      }
 
 
      private Long getMainSsrc() {
-         return ssrcs[0];
+         return inboundMediaLineContext.getMainSsrc();
+     }
+
+     public MediaInfoType getMediaInfoType() {
+         return inboundMediaLineContext.getMediaInfoType();
+     }
+
+     public MediaLineInfo.Info getInfo() {
+         return inboundMediaLineContext.getInfo();
      }
  }

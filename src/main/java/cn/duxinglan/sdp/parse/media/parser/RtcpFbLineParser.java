@@ -38,7 +38,7 @@ public class RtcpFbLineParser extends MediaLineParser {
         String[] s = value.split(" ");
         RtpPayload rtpPayload = mediaDescription.getRtpPayloads().get(Integer.parseInt(s[0]));
         if (rtpPayload == null) {
-            log.warn("未获取到媒体编解码器描述");
+            log.debug("未获取到媒体编解码器描述");
             return false;
         }
         RtcpFeedback rtcpFeedback = new RtcpFeedback();

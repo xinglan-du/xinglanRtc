@@ -36,6 +36,7 @@
      public static byte[] encodeData(RtpExtension extension) {
          List<ExtensionElement> elements = extension.getExtensionElements();
          int dataLength = calculateDataLength(extension.getProfileType(), elements);
+         // RFC 8285 扩展数据必须补齐到 32 位字边界
          int paddedLength = (dataLength + 3) & ~0x03;
          byte[] encoded = new byte[paddedLength];
          int offset = 0;
@@ -91,6 +92,7 @@
       * @return 未补齐的字节数
       */
      private static int calculateDataLength(ExtensionElementType elementType, List<ExtensionElement> elements) {
+         //如果使用的是openByte则head是1字节，否则是2字节
          int headerLength = elementType == ExtensionElementType.ONE_BYTE ? 1 : 2;
          int dataLength = 0;
          for (ExtensionElement element : elements) {
@@ -107,7 +109,7 @@
       */
      private static void validateOneByteElement(ExtensionElement element, byte[] data) {
          if (element.getId() < 1 || element.getId() > 14 || data.length < 1 || data.length > 16) {
-             throw new IllegalArgumentException("Invalid RFC 8285 one-byte extension element");
+             throw new IllegalArgumentException("不符合RFC8285单字节扩展");
          }
      }
 
@@ -119,7 +121,7 @@
       */
      private static void validateTwoByteElement(ExtensionElement element, byte[] data) {
          if (element.getId() < 1 || element.getId() > 255 || data.length > 255) {
-             throw new IllegalArgumentException("Invalid RFC 8285 two-byte extension element");
+             throw new IllegalArgumentException("不符合RFC8285双字节扩展");
          }
      }
 

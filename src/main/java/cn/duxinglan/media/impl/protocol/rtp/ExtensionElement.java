@@ -13,6 +13,8 @@
   */
  package cn.duxinglan.media.impl.protocol.rtp;
 
+ import lombok.Getter;
+
  import java.util.Arrays;
 
  /**
@@ -23,21 +25,24 @@
      /**
       * 扩展元素的无符号标识。
       */
+     @Getter
      private final int id;
 
      /**
       * 扩展元素数据的字节数。
       */
+     @Getter
      private final int length;
 
      /**
       * 扩展元素数据的防御性副本。
       */
+     @Getter
      private final byte[] data;
 
      /**
-     * 创建一个扩展元素。
-     *
+      * 创建一个扩展元素。
+      *
       * @param id     扩展元素的无符号标识
       * @param length 扩展元素数据长度
       * @param data   扩展元素数据
@@ -48,30 +53,5 @@
          this.data = Arrays.copyOf(data, data.length);
      }
 
-     /**
-      * 获取扩展元素标识。
-      *
-      * @return 扩展元素的无符号标识
-      */
-     public int getId() {
-         return id;
-     }
 
-     /**
-      * 获取扩展元素数据长度。
-      *
-      * @return 数据字节数
-      */
-     public int getLength() {
-         return length;
-     }
-
-     /**
-      * 获取扩展元素数据的副本。
-      *
-      * @return 扩展元素数据的防御性副本
-      */
-     public byte[] getData() {
-         return Arrays.copyOf(data, data.length);
-     }
  }

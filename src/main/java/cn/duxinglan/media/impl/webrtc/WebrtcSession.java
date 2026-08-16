@@ -14,21 +14,24 @@
  package cn.duxinglan.media.impl.webrtc;
 
 
- import cn.duxinglan.media.core.context.ChannelContext;
  import cn.duxinglan.media.core.MediaSession;
  import cn.duxinglan.media.core.consumer.Consumer;
+ import cn.duxinglan.media.core.context.ChannelContext;
  import cn.duxinglan.media.core.producer.Producer;
  import cn.duxinglan.media.core.stream.MediaSink;
  import cn.duxinglan.media.core.stream.MediaSinkFactory;
  import cn.duxinglan.media.core.stream.MediaStream;
  import cn.duxinglan.media.core.stream.Router;
- import cn.duxinglan.media.impl.webrtc.consumer.WebrtcConsumer;
- import cn.duxinglan.media.impl.webrtc.producer.WebrtcProducer;
+ import cn.duxinglan.media.impl.context.InboundMediaContext;
+ import cn.duxinglan.media.impl.context.MediaContext;
+ import cn.duxinglan.media.impl.context.OutboundMediaContext;
  import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.PsFbRtcpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.RtcpGroupPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.RtcpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.SenderReportRtcpPacket;
+ import cn.duxinglan.media.impl.webrtc.consumer.WebrtcConsumer;
+ import cn.duxinglan.media.impl.webrtc.producer.WebrtcProducer;
  import cn.duxinglan.media.transport.udp.BasePacket;
  import cn.duxinglan.media.util.UUIDUtils;
  import cn.duxinglan.sdp.entity.ssrc.SSRC;
@@ -262,47 +265,37 @@
 
 
      /**
-      * 处理解析后的媒体线路信息，将支持接收媒体的媒体行的相关数据提取并存储。
-      * 如果媒体行为只读（仅接收模式），会基于媒体行的接收信息创建媒体接收单元，并将其与对应的 SSRC 关联。
+      * 处理解析后的媒体线路信息。
+      * 针对上行媒体流创建 {@link WebrtcProducer} 实例，并将其与相应的 SSRC 进行映射。
       *
-      * @param mediaLines 一个包含媒体线路信息的集合，表示与会话中的多个媒体流相关的信息。
-      *                   集合中的每个对象描述了一条媒体线路，包括媒体的类型、接收或发送能力等。
+      * @param mediaContext 媒体上下文对象，包含入站和出站媒体的元数据及配置信息。
+      *                     用于获取入站媒体上下文及相关媒体线路数据。
       */
-     public void onMediaLinesParsed(Collection<MediaLineInfo> mediaLines) {
-         for (MediaLineInfo mediaLine : mediaLines) {
-             //当前媒体行是否支持接受媒体，服务器作为接受方
-             if (mediaLine.isReadOnly()) {
-                 //代表一个媒体数据接受单元
-                 MediaLineInfo.Info readInfo = mediaLine.getReadInfo();
-                 WebrtcProducer webrtcProducer = new WebrtcProducer(mediaLine.getMediaInfoType(), mediaLine.getMid(),
-                         readInfo, mediaLine.getExtensionMap(), this);
-                 for (long ssrc : webrtcProducer.getSsrc()) {
-                     addProduces(ssrc, webrtcProducer);
+     public void onMediaLinesParsed(MediaContext mediaContext) {
+
+         //在这里需要将客户端上行的媒体进行处理，对于sfu来说属于上行
+
+         InboundMediaContext inboundMediaContext = mediaContext.getInboundMediaContext();
+
+         Collection<InboundMediaContext.InboundMediaLineContext> inboundMediaLines = inboundMediaContext.getInboundMediaLines();
+
+         for (InboundMediaContext.InboundMediaLineContext inboundMediaLineContext : inboundMediaLines) {
+             long mainSsrc = inboundMediaLineContext.getMainSsrc();
+             if (producers.containsKey(mainSsrc)) {
+                 continue;
+             }
+             WebrtcProducer webrtcProducer = new WebrtcProducer(inboundMediaContext, inboundMediaLineContext, this);
+             producers.put(mainSsrc, webrtcProducer);
+
+             synchronized (lock) {
+                 if (router != null) {
+                     router.publish(sessionId, webrtcProducer);
                  }
              }
+
          }
      }
 
-
-     /**
-      * 将一个生产者关联到指定的 SSRC，并在路由器中发布该生产者的媒体流。
-      * 如果指定的 SSRC 已经存在于当前会话中，则不执行任何操作。
-      *
-      * @param ssrc     用于标识生产者的唯一 SSRC。
-      * @param producer 要添加的生产者对象，表示媒体流的数据源。
-      */
-     private void addProduces(long ssrc, Producer producer) {
-         if (producers.containsKey(ssrc)) {
-             return;
-         }
-         producers.put(ssrc, producer);
-         synchronized (lock) {
-             if (router != null) {
-                 router.publish(sessionId, producer);
-             }
-         }
-
-     }
 
      /**
       * 根据输入的媒体流创建一个 MediaSink 对象。
@@ -320,10 +313,12 @@
          if (mediaStream instanceof WebrtcProducer webrtcProducer) {
              MediaInfoType mediaInfoType = webrtcProducer.getMediaInfoType();
              MediaLineInfo.Info readInfo = webrtcProducer.getInfo();
-             MediaLineInfo mediaLineInfo = sessionEvent.onAddSendMediaLineInfo(mediaInfoType, transformedInfo(readInfo));
-             WebrtcConsumer webrtcConsumer = new WebrtcConsumer(mediaLineInfo.getMediaInfoType(),
-                     mediaLineInfo.getMid(), mediaLineInfo.getSendInfo(),
-                     mediaLineInfo.getExtensionMap(), this);
+             OutboundMediaContext outboundMediaContext = sessionEvent.getOutboundMediaContext();
+
+             String mid = outboundMediaContext.addSendMediaLineInfo(mediaInfoType, transformedInfo(readInfo));
+
+//             MediaLineInfo mediaLineInfo = sessionEvent.onAddSendMediaLineInfo(mediaInfoType, transformedInfo(readInfo));
+             WebrtcConsumer webrtcConsumer = new WebrtcConsumer(outboundMediaContext, mid, this);
              long[] ssrcs = webrtcConsumer.getSsrcs();
              for (long ssrc : ssrcs) {
                  consumers.put(ssrc, webrtcConsumer);
@@ -405,7 +400,11 @@
 
      public interface SessionEvent {
 
-         MediaLineInfo onAddSendMediaLineInfo(MediaInfoType type, MediaLineInfo.Info info);
+//         MediaLineInfo onAddSendMediaLineInfo(MediaInfoType type, MediaLineInfo.Info info);
+
+         OutboundMediaContext getOutboundMediaContext();
+
+         InboundMediaContext getInboundMediaContext();
      }
 
  }

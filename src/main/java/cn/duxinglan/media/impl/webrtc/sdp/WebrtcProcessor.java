@@ -13,11 +13,15 @@
   */
  package cn.duxinglan.media.impl.webrtc.sdp;
 
+ import cn.duxinglan.media.impl.context.InboundMediaContext;
+ import cn.duxinglan.media.impl.context.MediaContext;
+ import cn.duxinglan.media.impl.context.OutboundMediaContext;
  import cn.duxinglan.media.impl.dtls.DTLSKeyMaterial;
  import cn.duxinglan.media.impl.ice.LocalIceInfo;
  import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
+ import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
  import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.sdp.entity.IceInfo;
  import cn.duxinglan.sdp.entity.MediaDescription;
@@ -33,10 +37,14 @@
  import cn.duxinglan.sdp.entity.type.RTCSdpType;
  import cn.duxinglan.sdp.parse.SdpParser;
  import lombok.Data;
+ import lombok.Getter;
  import lombok.extern.slf4j.Slf4j;
+ import org.jspecify.annotations.NonNull;
+ import org.jspecify.annotations.Nullable;
 
  import java.util.*;
  import java.util.concurrent.atomic.AtomicInteger;
+ import java.util.stream.Collectors;
 
  /**
   * WebrtcProcessor类用于管理和处理WebRTC会话中的核心逻辑，包括会话描述的创建、远程和本地描述的设置、
@@ -47,7 +55,7 @@
   */
  @Data
  @Slf4j
- public class WebrtcProcessor {
+ public class WebrtcProcessor implements MediaContext {
 
 
      private final Object lock = new Object();
@@ -121,11 +129,22 @@
 
      private List<RtpPayload> audioRtpPayloads = new ArrayList<>();
 
-     private List<Extension> extMaps = new ArrayList<>();
+     private final AtomicInteger videoExtIndex = new AtomicInteger(1);
+
+     private Map<Integer, ExtensionType> videoExtMaps = new HashMap<>();
 
      private boolean isSend = false;
 
      private boolean isUpdateMediaLine = false;
+
+     private ExtMapAllowMixed extMapAllowMixed = WebrtcSdpDefault.defaultExtMapAllowMixed(true);
+
+     @Getter
+     private WebrtcOutboundProcessor outboundProcessor = new WebrtcOutboundProcessor();
+
+     @Getter
+     private InboundProcessor inboundProcessor = new InboundProcessor();
+
 
      public WebrtcProcessor(DTLSKeyMaterial keyMaterial, IWebrtcProcessorEvent webrtcProcessorEvent) {
          this.keyMaterial = keyMaterial;
@@ -148,7 +167,7 @@
      }
 
      private void initExtMap() {
-         extMaps.add(Extension.TRANSMISSION_TIME_OFFSET_EXTENSION);
+         videoExtMaps.put(videoExtIndex.getAndIncrement(), ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION);
      }
 
      /**
@@ -230,7 +249,7 @@
 
          Bundle bundle = WebrtcSdpDefault.defaultBundle();
          offer.setBundle(bundle);
-         offer.setExtMapAllowMixed(WebrtcSdpDefault.defaultExtMapAllowMixed(true));
+         offer.setExtMapAllowMixed(this.extMapAllowMixed);
          offer.setMSid(WebrtcSdpDefault.defaultMsid());
 
          for (Map.Entry<String, MediaLineInfo> mediaInfoMap : mediaLineInfoMap.entrySet()) {
@@ -303,11 +322,18 @@
 
      private void addWebrtcSenderProcessor(MediaLineInfo mediaLineInfo) {
          if (!mediaLineInfoMap.containsKey(mediaLineInfo.getMid())) {
-             for (Extension extension : extMaps) {
-                 if (extension.mediaInfoType() == mediaLineInfo.getMediaInfoType()) {
-                     mediaLineInfo.addExtension(extension);
+
+             MediaInfoType mediaInfoType = mediaLineInfo.getMediaInfoType();
+             if (mediaInfoType == MediaInfoType.VIDEO) {
+                 for (Map.Entry<Integer, ExtensionType> integerExtensionTypeEntry : videoExtMaps.entrySet()) {
+                     mediaLineInfo.addExtension(new Extension(integerExtensionTypeEntry.getKey(), integerExtensionTypeEntry.getValue().getValue(), integerExtensionTypeEntry.getValue().getInfoType()));
                  }
+
+             } else {
+                 //TODO 如果是音频需要处理音频逻辑
              }
+
+
              log.debug("添加一个sdp行");
              mediaLineInfoMap.put(mediaLineInfo.getMid(), mediaLineInfo);
          }
@@ -376,6 +402,14 @@
      }
 
 
+     /**
+      * 设置远程的会话描述。
+      * 该方法将远程会话描述(SessionDescription)解析并更新当前会话的相关信息，例如远程的ICE信息、
+      * 媒体描述等，同时触发对应的事件回调以通知处理模块完成进一步的操作。
+      *
+      * @param remoteSessionDescription 远程会话描述对象，包含多个媒体流和其配置的详细信息，
+      *                                 例如ICE信息、媒体行信息等。
+      */
      public void setRemoteDescription(SessionDescription remoteSessionDescription) {
          this.remoteSessionDescription = remoteSessionDescription;
          this.localIceInfo.setRemoteIceInfo(remoteSessionDescription.getMediaDescriptions().getFirst().getIceInfo());
@@ -385,34 +419,10 @@
              addWebrtcReadProcessor(mediaDescription);
          }
          webrtcProcessorEvent.onIceInfo(localIceInfo.getLocalIceInfo(), localIceInfo.getRemoteIceInfo());
-         webrtcProcessorEvent.onRemoteMediaLinesParsed(mediaLineInfoMap.values());
-
-     }
 
 
-     /**
-      * 为下行媒体创建发送方向配置，并加入当前支持的 Header Extension 映射。
-      *
-      * @param type 媒体类型
-      * @param info 下行媒体参数
-      * @return 新建的发送媒体行
-      */
-     public MediaLineInfo onAddSendMediaLineInfo(MediaInfoType type, MediaLineInfo.Info info) {
-         MediaLineInfo mediaLineInfo;
-         synchronized (lock) {
-             mediaLineInfo = new MediaLineInfo(type, getMid(), true, false);
-             for (Extension extension : extMaps) {
-                 if (extension.mediaInfoType() == type) {
-                     mediaLineInfo.addExtension(extension);
-                 }
-             }
-             mediaLineInfo.setSendInfo(info);
-             mediaLineInfoMap.put(mediaLineInfo.getMid(), mediaLineInfo);
-             isUpdateMediaLine = true;
-             sendOffer();
-         }
+         webrtcProcessorEvent.onRemoteMediaLinesParsed(this);
 
-         return mediaLineInfo;
      }
 
 
@@ -589,6 +599,16 @@
          return sb.toString();
      }
 
+     @Override
+     public InboundMediaContext getInboundMediaContext() {
+         return this.inboundProcessor;
+     }
+
+     @Override
+     public OutboundMediaContext getOutboundMediaContext() {
+         return this.outboundProcessor;
+     }
+
 
      /**
       * 定义用于处理 WebRTC 接收和发送处理器操作的事件接口。
@@ -611,7 +631,7 @@
 
          void onAddWebrtcProducer(MediaLineInfo mediaInfo);
 
-         void onRemoteMediaLinesParsed(Collection<MediaLineInfo> mediaLines);
+         void onRemoteMediaLinesParsed(MediaContext mediaContext);
 
 
          /**
@@ -625,4 +645,51 @@
          void onSendOffer(RTCSessionDescriptionInit offer);
      }
 
+     public class InboundProcessor implements InboundMediaContext {
+
+         @Override
+         public Collection<InboundMediaContext.InboundMediaLineContext> getInboundMediaLines() {
+             return mediaLineInfoMap.values().stream().filter(MediaLineInfo::isReadOnly)
+                     .map(MediaLineInfo::getInboundContext)
+                     .collect(Collectors.toSet());
+         }
+
+
+     }
+
+
+     public class WebrtcOutboundProcessor implements OutboundMediaContext {
+
+         @Override
+         public @NonNull String addSendMediaLineInfo(MediaInfoType mediaInfoType, MediaLineInfo.Info info) {
+             MediaLineInfo mediaLineInfo;
+             synchronized (lock) {
+                 mediaLineInfo = new MediaLineInfo(mediaInfoType, getMid(), true, false);
+                 if (mediaInfoType == MediaInfoType.VIDEO) {
+                     for (Map.Entry<Integer, ExtensionType> integerExtensionTypeEntry : videoExtMaps.entrySet()) {
+                         mediaLineInfo.addExtension(new Extension(integerExtensionTypeEntry.getKey(), integerExtensionTypeEntry.getValue().getValue(), integerExtensionTypeEntry.getValue().getInfoType()));
+                     }
+                 } else {
+                     //TODO 如果是音频需要处理音频逻辑
+                 }
+
+                 mediaLineInfo.setSendInfo(info);
+                 mediaLineInfoMap.put(mediaLineInfo.getMid(), mediaLineInfo);
+                 isUpdateMediaLine = true;
+                 sendOffer();
+             }
+             return mediaLineInfo.getMid();
+         }
+
+         @Override
+         public OutboundMediaContext.@Nullable OutboundMediaLineContext getMediaLineContext(String mid) {
+             return mediaLineInfoMap.get(mid).getOutboundContext();
+         }
+
+         @Override
+         public boolean isExtMapAllowMixed() {
+             //TODO 这个参数应该根据sdp交互进行变化的 我这里先默认必须携带
+             return extMapAllowMixed.value();
+         }
+     }
  }

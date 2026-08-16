@@ -16,23 +16,25 @@
 
  import cn.duxinglan.media.core.consumer.Consumer;
  import cn.duxinglan.media.core.stream.MediaStreamControl;
+ import cn.duxinglan.media.impl.context.OutboundMediaContext;
  import cn.duxinglan.media.impl.protocol.rtcp.*;
  import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
  import cn.duxinglan.media.impl.protocol.rtp.RtpExtension;
- import cn.duxinglan.media.impl.protocol.rtp.RtpExtensionUtils;
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
+ import cn.duxinglan.media.impl.protocol.rtp.extension.RtpExtensionProfileFactory;
+ import cn.duxinglan.media.impl.protocol.rtp.extension.RtpExtensionProfileSelector;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
  import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
  import cn.duxinglan.media.impl.webrtc.stats.out.OutboundRtpStreamStats;
  import cn.duxinglan.sdp.entity.ssrc.SSRC;
- import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import lombok.Getter;
  import lombok.extern.slf4j.Slf4j;
 
  import java.util.ArrayList;
  import java.util.List;
  import java.util.Map;
+ import java.util.Optional;
  import java.util.concurrent.ConcurrentHashMap;
 
  /**
@@ -43,53 +45,62 @@
 
 
      @Getter
-     private final MediaInfoType mediaInfoType;
-
-     @Getter
-     private final String mediaId;
-
-     @Getter
-     private final MediaLineInfo.Info info;
-
-     @Getter
      private final long[] ssrcs;
 
      private final ConsumerEvent consumerEvent;
 
+     private final OutboundMediaContext outboundMediaContext;
 
-     /**
-      * 当前下行媒体方向的 SDP Header Extension ID 映射。
-      */
-     private final Map<Integer, Extension> destinationExtensionMap;
+     private final String mid;
+
 
      private MediaStreamControl mediaStreamControl;
 
      private final Map<Long, OutboundRtpStreamStats> outboundRtpStream = new ConcurrentHashMap<>();
 
-     /**
-      * 创建 WebRTC 下行消费者。
-      *
-      * @param mediaInfoType           媒体类型
-      * @param mediaId                 媒体行标识
-      * @param info                    当前下行媒体参数
-      * @param destinationExtensionMap 下行 SDP Header Extension ID 映射
-      * @param consumerEvent           下行报文事件接收方
-      */
-     public WebrtcConsumer(MediaInfoType mediaInfoType,
-                           String mediaId,
-                           MediaLineInfo.Info info,
-                           Map<Integer, Extension> destinationExtensionMap,
-                           ConsumerEvent consumerEvent) {
-         this.mediaInfoType = mediaInfoType;
-         this.mediaId = mediaId;
-         this.info = info;
-         this.destinationExtensionMap = Map.copyOf(destinationExtensionMap);
+
+     private final OutboundMediaContext.OutboundMediaLineContext outboundMediaLineContext;
+
+
+     private final RtpExtensionProfileSelector rtpExtensionProfileSelector;
+
+
+     public WebrtcConsumer(OutboundMediaContext outboundMediaContext, String mid, ConsumerEvent consumerEvent) {
+         this.outboundMediaContext = outboundMediaContext;
+         this.mid = mid;
+         this.outboundMediaLineContext = outboundMediaContext.getMediaLineContext(mid);
          this.consumerEvent = consumerEvent;
-         this.ssrcs = this.info.getSsrcMap().keySet().stream()
+         this.ssrcs = getInfo().getSsrcMap().keySet().stream()
                  .mapToLong(Long::longValue)
                  .toArray();
+         this.rtpExtensionProfileSelector = RtpExtensionProfileFactory.create(outboundMediaContext, outboundMediaLineContext);
          log.info("创建一个媒体消费者，发送的ssrc:{}", ssrcs[0]);
+     }
 
+     /**
+      * 获取当前媒体行信息的发送信息。
+      * <p>
+      * 此方法返回一个 {@link MediaLineInfo.Info} 对象，该对象封装了与当前媒体
+      * 发送相关的 SSRC 映射、SSRC 组以及 RTP 负载类型等配置信息。
+      * 该信息通常用于媒体的下行传输配置。
+      *
+      * @return {@link MediaLineInfo.Info} 对象，包含媒体发送相关的配置信息
+      */
+     public MediaLineInfo.Info getInfo() {
+         //这个类属于消费者，在项目的订阅中输入 从sfu向客户端发送的方向 所以这里默认取sendInfo
+         return this.outboundMediaLineContext.getSendInfo();
+     }
+
+     /**
+      * 获取当前媒体行信息中的扩展映射。
+      * <p>
+      * 该方法返回一个包含扩展 ID 和扩展内容的映射表，其中键为整数类型的扩展 ID，
+      * 值为对应的扩展对象。通常用于处理媒体传输过程中涉及的 RTP 报文头扩展。
+      *
+      * @return 包含扩展 ID 与对应扩展对象的映射表
+      */
+     public Map<Integer, Extension> getExtension() {
+         return this.outboundMediaLineContext.getExtensionMap();
      }
 
      /**
@@ -114,16 +125,18 @@
 
          // 扩展元素通过 URI 匹配上下行 SDP，并替换为下行协商的 ID
          List<ExtensionElement> mappedElements = mapHeaderExtensions(packet);
-         if (!mappedElements.isEmpty()) {
-             int profile = RtpExtensionUtils.selectProfile(mappedElements);
-             rtpPacket.addExtension(new RtpExtension(profile, mappedElements));
+
+
+         Optional<RtpExtension> select = rtpExtensionProfileSelector.select(mappedElements);
+
+
+         select.ifPresentOrElse(rtpExtension -> {
              rtpPacket.setExtension((byte) 1);
-         } else {
-             rtpPacket.setExtension((byte) 0);
-         }
+             rtpPacket.addExtension(rtpExtension);
+         }, () -> rtpPacket.setExtension((byte) 0));
 
 
-         OutboundRtpStreamStats outboundRtpStreamStats = outboundRtpStream.computeIfAbsent(rtpPacket.getSsrc(), ssrc -> new OutboundRtpStreamStats(ssrc, info.getRtpPayloads()));
+         OutboundRtpStreamStats outboundRtpStreamStats = outboundRtpStream.computeIfAbsent(rtpPacket.getSsrc(), ssrc -> new OutboundRtpStreamStats(ssrc, getInfo().getRtpPayloads()));
          outboundRtpStreamStats.onRtpPacket(rtpPacket);
          consumerEvent.onConsumerRtpPacket(rtpPacket);
      }
@@ -199,7 +212,7 @@
 
      public SdesRtcpPacket generatedSdes() {
          Long mainSsrc = getMainSsrc();
-         SSRC ssrc = info.getSsrcMap().get(mainSsrc);
+         SSRC ssrc = getInfo().getSsrcMap().get(mainSsrc);
          String cname = ssrc.getCname();
          SdesRtcpPacket sdesRtcpPacket = new SdesRtcpPacket();
          sdesRtcpPacket.setVersion((byte) 2);

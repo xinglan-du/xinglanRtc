@@ -15,15 +15,9 @@
 
 
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
- import org.jspecify.annotations.NonNull;
 
  public record Extension(int extensionId, String value, MediaInfoType mediaInfoType) {
 
 
-      public static final Extension TRANSMISSION_TIME_OFFSET_EXTENSION = new Extension(MediaInfoType.VIDEO, 14, "urn:ietf:params:rtp-hdrext:toffset");
-
-      public Extension(@NonNull MediaInfoType mediaInfoType, int extensionId, @NonNull String value) {
-          this(extensionId, value, mediaInfoType);
-      }
 
   }
