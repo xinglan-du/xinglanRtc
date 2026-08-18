@@ -17,6 +17,7 @@
  import cn.duxinglan.media.core.consumer.Consumer;
  import cn.duxinglan.media.core.stream.MediaStreamControl;
  import cn.duxinglan.media.impl.context.OutboundMediaContext;
+ import cn.duxinglan.media.impl.data.ExtensionData;
  import cn.duxinglan.media.impl.protocol.rtcp.*;
  import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
  import cn.duxinglan.media.impl.protocol.rtp.RtpExtension;
@@ -91,25 +92,10 @@
          return this.outboundMediaLineContext.getSendInfo();
      }
 
-     /**
-      * 获取当前媒体行信息中的扩展映射。
-      * <p>
-      * 该方法返回一个包含扩展 ID 和扩展内容的映射表，其中键为整数类型的扩展 ID，
-      * 值为对应的扩展对象。通常用于处理媒体传输过程中涉及的 RTP 报文头扩展。
-      *
-      * @return 包含扩展 ID 与对应扩展对象的映射表
-      */
-     public Map<Integer, Extension> getExtension() {
-         return this.outboundMediaLineContext.getExtensionMap();
-     }
 
-     /**
-      * 将上行 RTP 包转换为当前下行会话使用的 SSRC 和扩展 ID。
-      *
-      * @param packet 上行结构化 RTP 包
-      */
+
      @Override
-     public void onRtpPacket(RtpPacket packet) {
+     public void onRtpPacket(RtpPacket packet, List<ExtensionData> extensionData) {
          RtpPacket rtpPacket = new RtpPacket();
          rtpPacket.setVersion(packet.getVersion());
          rtpPacket.setPadding(packet.getPadding());
@@ -124,7 +110,7 @@
 
 
          // 扩展元素通过 URI 匹配上下行 SDP，并替换为下行协商的 ID
-         List<ExtensionElement> mappedElements = mapHeaderExtensions(packet);
+         List<ExtensionElement> mappedElements = mapHeaderExtensions(extensionData);
 
 
          Optional<RtpExtension> select = rtpExtensionProfileSelector.select(mappedElements);
@@ -141,6 +127,7 @@
          consumerEvent.onConsumerRtpPacket(rtpPacket);
      }
 
+
      /**
       * 根据扩展 URI 将上行元素 ID 映射为当前下行 SDP 中的 ID。
       * 未在上下行同时协商的扩展不会透传。
@@ -148,16 +135,16 @@
       * @param packet 上行结构化 RTP 包
       * @return 使用下行 ID 的扩展元素
       */
-     private List<ExtensionElement> mapHeaderExtensions(RtpPacket packet) {
+     private List<ExtensionElement> mapHeaderExtensions(List<ExtensionData> extensionDataList) {
          List<ExtensionElement> mappedElements = new ArrayList<>();
-         RtpExtension rtpExtension = packet.getRtpExtension();
-         for (ExtensionElement element : rtpExtension.getExtensionElements()) {
-             //TODO 这里应该进行扩展的id判断 目前我只有1个先不进行判断啦
-             mappedElements.add(new ExtensionElement(element.getId(),
-                     element.getLength(), element.getData()));
+         for (ExtensionData extensionData : extensionDataList) {
+             outboundMediaLineContext.extensionTypeToExtensionId(extensionData.type()).ifPresent(id ->
+                     mappedElements.add(new ExtensionElement(id,
+                             extensionData.length(), extensionData.data())));
          }
          return mappedElements;
      }
+
 
      @Override
      public void addMediaStreamControl(MediaStreamControl mediaStreamControl) {

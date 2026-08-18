@@ -162,7 +162,7 @@
 
      @Override
      public InboundMediaContext getInboundMediaContext() {
-         return webrtcProcessor.getInboundProcessor();
+         return webrtcProcessor.getWebrtcSDPInboundMediaContext();
      }
 
 

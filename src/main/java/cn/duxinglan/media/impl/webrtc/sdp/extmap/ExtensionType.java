@@ -34,4 +34,15 @@
          this.value = value;
      }
 
+
+     public static ExtensionType forValue(String value) {
+         for (ExtensionType extensionType : values()) {
+             if (extensionType.value.equals(value)) {
+                 return extensionType;
+             }
+         }
+         return null;
+     }
+
+
  }

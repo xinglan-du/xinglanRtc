@@ -17,16 +17,14 @@ package cn.duxinglan.media.impl.webrtc;
 import cn.duxinglan.media.impl.context.InboundMediaContext;
 import cn.duxinglan.media.impl.context.OutboundMediaContext;
 import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
+import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
 import cn.duxinglan.sdp.entity.rtp.RtpPayload;
 import cn.duxinglan.sdp.entity.ssrc.SSRC;
 import cn.duxinglan.sdp.entity.ssrc.SsrcGroup;
 import cn.duxinglan.sdp.entity.type.MediaInfoType;
 import lombok.Data;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * 表示媒体线路信息的类，封装了媒体类型、标识符及媒体配置信息。
@@ -83,14 +81,13 @@ public class MediaLineInfo {
      */
     private Info readInfo;
 
-    /**
-     * 扩展映射表，键为扩展标识符，值为对应的扩展对象。
-     */
-    private Map<Integer, Extension> extensionMap = new HashMap<>();
+
+    private ExtensionManager extensionManager = new ExtensionManager();
 
 
-    private final MediaLineOutboundContext outboundContext = new MediaLineOutboundContext();
-    private final MediaLineInboundContext inboundContext = new MediaLineInboundContext();
+    private final WebrtcSdpMediaOutboundContext outboundContext = new WebrtcSdpMediaOutboundContext();
+
+    private final WebrtcSdpMediaInboundContext inboundContext = new WebrtcSdpMediaInboundContext();
 
     public MediaLineInfo(MediaInfoType mediaInfoType, String mid, boolean sendOnly, boolean readOnly) {
         this.mediaInfoType = mediaInfoType;
@@ -106,7 +103,11 @@ public class MediaLineInfo {
 
 
     public void addExtension(Extension extension) {
-        extensionMap.put(extension.extensionId(), extension);
+        extensionManager.put(extension);
+    }
+
+    public Collection<Extension> getExtensions() {
+        return extensionManager.getExtensionMap().values();
     }
 
 
@@ -159,39 +160,44 @@ public class MediaLineInfo {
     }
 
 
-    public class MediaLineOutboundContext implements OutboundMediaContext.OutboundMediaLineContext {
+    public class WebrtcSdpMediaOutboundContext implements OutboundMediaContext.OutboundMediaLineContext {
 
         @Override
         public Info getSendInfo() {
             return sendInfo;
         }
 
+
         @Override
-        public Map<Integer, Extension> getExtensionMap() {
-            return extensionMap;
+        public Optional<ExtensionType> extensionIdToExtensionType(int id) {
+            return extensionManager.idToType(id);
+        }
+
+        @Override
+        public Optional<Integer> extensionTypeToExtensionId(ExtensionType type) {
+            return extensionManager.typeToId(type);
         }
     }
 
 
-    public class MediaLineInboundContext implements InboundMediaContext.InboundMediaLineContext {
+    public class WebrtcSdpMediaInboundContext implements InboundMediaContext.InboundMediaLineContext {
 
-        private long[] ssrcs;
-
+        private long[] ssrcArray;
 
         @Override
-        public long[] getSsrcs() {
-            if (ssrcs == null) {
-                ssrcs = readInfo.getSsrcMap().keySet().stream()
+        public long[] getAllSsrc() {
+            if (ssrcArray == null) {
+                ssrcArray = readInfo.getSsrcMap().keySet().stream()
                         .mapToLong(Long::longValue)
                         .toArray();
             }
-            return ssrcs;
+            return ssrcArray;
         }
 
 
         @Override
         public long getMainSsrc() {
-            return getSsrcs()[0];
+            return getAllSsrc()[0];
         }
 
         @Override
@@ -202,6 +208,17 @@ public class MediaLineInfo {
         @Override
         public Info getInfo() {
             return readInfo;
+        }
+
+
+        @Override
+        public Optional<ExtensionType> extensionIdToExtensionType(int id) {
+            return extensionManager.idToType(id);
+        }
+
+        @Override
+        public Optional<Integer> extensionTypeToExtensionId(ExtensionType type) {
+            return extensionManager.typeToId(type);
         }
     }
 }

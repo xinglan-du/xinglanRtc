@@ -17,6 +17,7 @@
  import cn.duxinglan.media.core.producer.Producer;
  import cn.duxinglan.media.core.stream.MediaSink;
  import cn.duxinglan.media.impl.context.InboundMediaContext;
+ import cn.duxinglan.media.impl.data.ExtensionData;
  import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.*;
  import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
@@ -24,12 +25,14 @@
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
+ import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
  import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
  import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import lombok.extern.slf4j.Slf4j;
 
+ import java.util.ArrayList;
  import java.util.List;
  import java.util.Map;
  import java.util.concurrent.ConcurrentHashMap;
@@ -68,7 +71,7 @@
 
      @Override
      public long[] getSsrc() {
-         return inboundMediaLineContext.getSsrcs();
+         return inboundMediaLineContext.getAllSsrc();
      }
 
      @Override
@@ -80,15 +83,25 @@
 
          //这里要将扩展转换成不和id进行绑定的资源，方便后续业务对数据进行处理
          RtpExtension rtpExtension = rtpPacket.getRtpExtension();
+         List<ExtensionData> extensionData = null;
          if (rtpExtension != null) {
-             for (ExtensionElement extensionElement : rtpExtension.getExtensionElements()) {
-                 //这里要进行转换
-             }
+             extensionData = convertExtensions(rtpExtension.getExtensionElements());
          }
 
          for (MediaSink sink : sinks) {
-             sink.onRtpPacket(rtpPacket);
+             sink.onRtpPacket(rtpPacket,extensionData);
          }
+     }
+
+     public List<ExtensionData> convertExtensions(List<ExtensionElement> extensionElements) {
+         List<ExtensionData> extensionDataList = new ArrayList<>();
+         for (ExtensionElement extensionElement : extensionElements) {
+             inboundMediaLineContext.extensionIdToExtensionType(extensionElement.getId()).ifPresent(type -> {
+                 extensionDataList.add(new ExtensionData(type, extensionElement.getLength(), extensionElement.getData()));
+             });
+         }
+         return extensionDataList;
+
      }
 
      @Override

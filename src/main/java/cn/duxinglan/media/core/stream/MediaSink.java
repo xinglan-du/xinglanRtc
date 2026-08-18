@@ -14,7 +14,10 @@
  package cn.duxinglan.media.core.stream;
 
 
+ import cn.duxinglan.media.impl.data.ExtensionData;
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
+
+ import java.util.List;
 
  /**
   * MediaSink 接口定义了一个用于接收和处理媒体数据的抽象。
@@ -29,7 +32,7 @@
       * @param packet 表示接收到的 RTP 数据包。包含了媒体数据和必要的协议信息，
       *               例如序列号、时间戳、同步源标识符(SSRC)等。
       */
-     void onRtpPacket(RtpPacket packet);
+     void onRtpPacket(RtpPacket packet, List<ExtensionData> extensionData);
 
      /**
       * 添加一个 {@code MediaStreamControl} 实例以管理媒体流的控制逻辑。

@@ -48,10 +48,9 @@
      boolean isExtMapAllowMixed();
 
 
-     public interface OutboundMediaLineContext {
+     public interface OutboundMediaLineContext extends MediaLineContext {
 
          MediaLineInfo.Info getSendInfo();
 
-         Map<Integer, Extension> getExtensionMap();
      }
  }

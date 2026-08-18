@@ -16,7 +16,7 @@
 
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
 
- public record Extension(int extensionId, String value, MediaInfoType mediaInfoType) {
+ public record Extension(int extensionId, ExtensionType value, MediaInfoType mediaInfoType) {
 
 
 

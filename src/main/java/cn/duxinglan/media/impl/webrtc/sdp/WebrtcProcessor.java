@@ -140,10 +140,10 @@
      private ExtMapAllowMixed extMapAllowMixed = WebrtcSdpDefault.defaultExtMapAllowMixed(true);
 
      @Getter
-     private WebrtcOutboundProcessor outboundProcessor = new WebrtcOutboundProcessor();
+     private WebrtcSDPOutboundMediaContext webrtcSDPOutboundMediaContext = new WebrtcSDPOutboundMediaContext();
 
      @Getter
-     private InboundProcessor inboundProcessor = new InboundProcessor();
+     private WebrtcSDPInboundMediaContext webrtcSDPInboundMediaContext = new WebrtcSDPInboundMediaContext();
 
 
      public WebrtcProcessor(DTLSKeyMaterial keyMaterial, IWebrtcProcessorEvent webrtcProcessorEvent) {
@@ -277,9 +277,9 @@
              for (RtpPayload videoRtpPayload : videoRtpPayloads) {
                  mediaDescription.addRtpPayload(videoRtpPayload);
              }
-             for (Extension extMap : mediaLineInfo.getExtensionMap().values()) {
+             for (Extension extMap : mediaLineInfo.getExtensions()) {
                  if (extMap.mediaInfoType() == MediaInfoType.VIDEO) {
-                     mediaDescription.addExtMap(new ExtMap(extMap.extensionId(), extMap.value()));
+                     mediaDescription.addExtMap(new ExtMap(extMap.extensionId(), extMap.value().getValue()));
                  }
              }
          }
@@ -326,9 +326,8 @@
              MediaInfoType mediaInfoType = mediaLineInfo.getMediaInfoType();
              if (mediaInfoType == MediaInfoType.VIDEO) {
                  for (Map.Entry<Integer, ExtensionType> integerExtensionTypeEntry : videoExtMaps.entrySet()) {
-                     mediaLineInfo.addExtension(new Extension(integerExtensionTypeEntry.getKey(), integerExtensionTypeEntry.getValue().getValue(), integerExtensionTypeEntry.getValue().getInfoType()));
+                     mediaLineInfo.addExtension(new Extension(integerExtensionTypeEntry.getKey(), integerExtensionTypeEntry.getValue(), integerExtensionTypeEntry.getValue().getInfoType()));
                  }
-
              } else {
                  //TODO 如果是音频需要处理音频逻辑
              }
@@ -370,7 +369,7 @@
          readInfo.setRtpPayloads(mediaDescription.getRtpPayloads());
          readInfo.setSsrcGroups(mediaDescription.getSsrcGroups());
          mediaDescription.getExtMap().forEach((id, extMap) ->
-                 mediaLineInfo.addExtension(new Extension(id, extMap.value(), type)));
+                 mediaLineInfo.addExtension(new Extension(id, ExtensionType.forValue(extMap.value()), type)));
          mediaLineInfo.setReadInfo(readInfo);
          if (isAdd) {
              webrtcProcessorEvent.onAddWebrtcProducer(mediaLineInfo);
@@ -601,12 +600,12 @@
 
      @Override
      public InboundMediaContext getInboundMediaContext() {
-         return this.inboundProcessor;
+         return this.webrtcSDPInboundMediaContext;
      }
 
      @Override
      public OutboundMediaContext getOutboundMediaContext() {
-         return this.outboundProcessor;
+         return this.webrtcSDPOutboundMediaContext;
      }
 
 
@@ -645,7 +644,7 @@
          void onSendOffer(RTCSessionDescriptionInit offer);
      }
 
-     public class InboundProcessor implements InboundMediaContext {
+     public class WebrtcSDPInboundMediaContext implements InboundMediaContext {
 
          @Override
          public Collection<InboundMediaContext.InboundMediaLineContext> getInboundMediaLines() {
@@ -658,7 +657,7 @@
      }
 
 
-     public class WebrtcOutboundProcessor implements OutboundMediaContext {
+     public class WebrtcSDPOutboundMediaContext implements OutboundMediaContext {
 
          @Override
          public @NonNull String addSendMediaLineInfo(MediaInfoType mediaInfoType, MediaLineInfo.Info info) {
@@ -667,7 +666,7 @@
                  mediaLineInfo = new MediaLineInfo(mediaInfoType, getMid(), true, false);
                  if (mediaInfoType == MediaInfoType.VIDEO) {
                      for (Map.Entry<Integer, ExtensionType> integerExtensionTypeEntry : videoExtMaps.entrySet()) {
-                         mediaLineInfo.addExtension(new Extension(integerExtensionTypeEntry.getKey(), integerExtensionTypeEntry.getValue().getValue(), integerExtensionTypeEntry.getValue().getInfoType()));
+                         mediaLineInfo.addExtension(new Extension(integerExtensionTypeEntry.getKey(), integerExtensionTypeEntry.getValue(), integerExtensionTypeEntry.getValue().getInfoType()));
                      }
                  } else {
                      //TODO 如果是音频需要处理音频逻辑

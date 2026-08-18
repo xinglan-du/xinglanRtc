@@ -272,13 +272,9 @@
       *                     用于获取入站媒体上下文及相关媒体线路数据。
       */
      public void onMediaLinesParsed(MediaContext mediaContext) {
-
          //在这里需要将客户端上行的媒体进行处理，对于sfu来说属于上行
-
          InboundMediaContext inboundMediaContext = mediaContext.getInboundMediaContext();
-
          Collection<InboundMediaContext.InboundMediaLineContext> inboundMediaLines = inboundMediaContext.getInboundMediaLines();
-
          for (InboundMediaContext.InboundMediaLineContext inboundMediaLineContext : inboundMediaLines) {
              long mainSsrc = inboundMediaLineContext.getMainSsrc();
              if (producers.containsKey(mainSsrc)) {

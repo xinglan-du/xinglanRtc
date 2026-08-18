@@ -15,9 +15,11 @@
 
 
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
 
  import java.util.Collection;
+ import java.util.Map;
 
  public interface InboundMediaContext {
 
@@ -25,8 +27,9 @@
      Collection<InboundMediaLineContext> getInboundMediaLines();
 
 
-     public interface InboundMediaLineContext {
-         long[] getSsrcs();
+     interface InboundMediaLineContext extends MediaLineContext {
+
+         long[] getAllSsrc();
 
          long getMainSsrc();
 
