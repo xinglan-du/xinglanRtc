@@ -97,7 +97,6 @@
                  Optional<TransportContext> byUfrag = iceProcessorEvent.findByUfrag(username[0]);
                  byUfrag.ifPresent(transportContext -> {
                      String password = transportContext.getLocal().pwd();
-                     log.debug("这次stun消息使用的用户名:{};密码:{}", attributes.getUsername(), password);
                      //校验数据
                      if (verifyData(message, password)) {
                          //这里要标志当前端口已经认证成功

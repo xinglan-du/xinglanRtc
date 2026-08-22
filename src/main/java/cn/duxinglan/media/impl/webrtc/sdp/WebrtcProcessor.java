@@ -154,7 +154,6 @@
          initExtMap();
 
 
-         log.debug("本地的ice信息ufrag：{};pwd:{}", localIceInfo.getLocalIceInfo().getUfrag(), localIceInfo.getLocalIceInfo().getPwd());
          //默认offer有一个空的数据 用于交换数据
          try {
              MediaLineInfo nullVideoMediaLineInfo = WebrtcSdpDefault.createNullVideoMediaLineInfo(getMid());
@@ -412,7 +411,6 @@
      public void setRemoteDescription(SessionDescription remoteSessionDescription) {
          this.remoteSessionDescription = remoteSessionDescription;
          this.localIceInfo.setRemoteIceInfo(remoteSessionDescription.getMediaDescriptions().getFirst().getIceInfo());
-         log.debug("远程的ice信息ufrag：{};pwd:{}", localIceInfo.getRemoteIceInfo().getUfrag(), localIceInfo.getRemoteIceInfo().getPwd());
          List<MediaDescription> mediaDescriptionList = remoteSessionDescription.getMediaDescriptions();
          for (MediaDescription mediaDescription : mediaDescriptionList) {
              addWebrtcReadProcessor(mediaDescription);
