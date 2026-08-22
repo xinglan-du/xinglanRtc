@@ -98,6 +98,7 @@
          } catch (InvalidAlgorithmParameterException | ShortBufferException | IllegalBlockSizeException |
                   BadPaddingException | InvalidKeyException e) {
              log.error(e.getMessage(), e);
+             return null;
          }
 
 
@@ -154,21 +155,21 @@
          ByteBuf packet = data.getPacket();
          long ssrc = SrtpUtils.getRtpSsrc(packet);
          SRtpContext srtpContext = srtpContextFactory.getClientSrtpContext(ssrc);
-         if (srtpContext.contrastAuthTag(packet)) {
-             //认证成功
-             try {
-                 ByteBuf decrypt = srtpContext.decrypt(packet);
-                 rtpProcessor.receiveProcess(data, decrypt);
-             } catch (InvalidAlgorithmParameterException | ShortBufferException | IllegalBlockSizeException |
-                      BadPaddingException | InvalidKeyException e) {
-                 log.error(e.getMessage(), e);
+         //认证成功
+         try {
+             ByteBuf decrypt = srtpContext.decrypt(packet);
+             if (decrypt == null) {
+                 return;
              }
-
-
+             rtpProcessor.receiveProcess(data, decrypt);
+         } catch (InvalidAlgorithmParameterException | ShortBufferException | IllegalBlockSizeException |
+                  BadPaddingException | InvalidKeyException e) {
+             log.error(e.getMessage(), e);
          }
 
 
      }
+
 
      /**
       * 处理 RTCP（Real-time Transport Control Protocol）协议的数据包。
