@@ -165,6 +165,23 @@
          }
      }
 
+     /**
+      * 初始化扩展映射配置。
+      * <p>
+      * 此方法用于配置特定的 RTP 头扩展，以支持 WebRTC 会话中所需的功能扩展。
+      * 当前实现中，将传输时间偏移扩展类型（`TRANSMISSION_TIME_OFFSET_EXTENSION`）映射到视频扩展映射列表。
+      * <p>
+      * 功能描述：
+      * - 创建或更新扩展映射，自动分配唯一的索引值。
+      * - 配置 `ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION` 的扩展参数到 `videoExtMaps` 中。
+      * <p>
+      * 注意事项：
+      * - 此方法假定扩展索引是线程安全的，利用 `AtomicInteger` 自增方式确保索引值不重复。
+      * - 需要确保扩展映射的配置结果满足 WebRTC SDP 协议的约束。
+      * <p>
+      * 设计用途：
+      * - 此方法通常在会话初始化或扩展配置的过程中调用，用于完成视频扩展参数的预配置。
+      */
      private void initExtMap() {
          videoExtMaps.put(videoExtIndex.getAndIncrement(), ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION);
      }

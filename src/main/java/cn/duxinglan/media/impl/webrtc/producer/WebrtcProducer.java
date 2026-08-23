@@ -25,7 +25,6 @@
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
- import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
  import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
  import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
@@ -93,6 +92,15 @@
          }
      }
 
+     /**
+      * 将扩展元素列表转换为扩展数据信息列表。
+      * 此方法用于从提供的 {@code ExtensionElement} 对象中提取扩展信息，
+      * 并通过上下文映射获取扩展类型，生成对应的 {@code ExtensionData} 对象。
+      *
+      * @param extensionElements 扩展元素的列表，每个元素包含扩展的标识、长度以及数据。
+      * @return 包含扩展数据信息的列表，列表中的 {@code ExtensionData} 对象表示每个扩展的信息。
+      *         如果扩展标识无法映射到有效的扩展类型，则该扩展元素会被跳过。
+      */
      public List<ExtensionData> convertExtensions(List<ExtensionElement> extensionElements) {
          List<ExtensionData> extensionDataList = new ArrayList<>();
          for (ExtensionElement extensionElement : extensionElements) {

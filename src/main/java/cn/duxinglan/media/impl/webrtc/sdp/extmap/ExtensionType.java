@@ -19,6 +19,15 @@
 
  public enum ExtensionType {
 
+     /**
+      * 表示传输时间偏移的 RTP 头扩展类型。
+      * <ul>
+      *   <li>此扩展类型适用于视频流（MediaInfoType.VIDEO）。</li>
+      *   <li>对应的 URI 标识符为 "urn:ietf:params:rtp-hdrext:toffset"。</li>
+      * </ul>
+      * 该扩展用于在 RTP 数据包头中附加传输时间的偏移信息，
+      * 使接收方能够更准确地计算流的传输延迟。
+      */
      TRANSMISSION_TIME_OFFSET_EXTENSION(MediaInfoType.VIDEO, "urn:ietf:params:rtp-hdrext:toffset"),
      ;
 

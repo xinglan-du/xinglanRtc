@@ -44,6 +44,14 @@
          return ((firstByte >> 4) & 0x01) == 1;
      }
 
+     /**
+      * 获取RTP报文中CSRC的数量。
+      * CSRC数量存储在RTP报文的第一个字节中，使用最低4位表示。
+      *
+      * @param data 包含RTP报文数据的ByteBuf对象，不能为null，并且其可读字节数至少为1。
+      * @return RTP报文中CSRC计数值，一个0到15之间的整数。
+      * @throws IllegalArgumentException 如果RTP报文长度不足1字节，抛出该异常。
+      */
      public static int getCsrcCount(ByteBuf data) {
          if (data.readableBytes() < 1) {
              throw new IllegalArgumentException("RTP报文长度不足，无法读取CSRC数量");
