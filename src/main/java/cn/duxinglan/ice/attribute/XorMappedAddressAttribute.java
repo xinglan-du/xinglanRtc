@@ -1,6 +1,6 @@
 package cn.duxinglan.ice.attribute;
 
-import cn.duxinglan.ice.StunUtils;
+import cn.duxinglan.ice.message.StunMessage;
 import io.netty.buffer.ByteBuf;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -63,7 +63,7 @@ public class XorMappedAddressAttribute extends Attribute {
             byte[] ipBytes = address.getAddress(); // IPv4 4字节
             xAddress = new byte[4];
             for (int i = 0; i < 4; i++) {
-                xAddress[i] = (byte) (ipBytes[i] ^ ((StunUtils.STUN_COOKIE >>> (24 - i * 8)) & 0xFF));
+                xAddress[i] = (byte) (ipBytes[i] ^ ((StunMessage.STUN_COOKIE >>> (24 - i * 8)) & 0xFF));
             }
         } else if (address instanceof Inet6Address) {
             family = 0x02;
@@ -71,7 +71,7 @@ public class XorMappedAddressAttribute extends Attribute {
             xAddress = new byte[16];
             // 前4字节 XOR Magic Cookie
             for (int i = 0; i < 4; i++) {
-                xAddress[i] = (byte) (ipBytes[i] ^ ((StunUtils.STUN_COOKIE >>> (24 - i * 8)) & 0xFF));
+                xAddress[i] = (byte) (ipBytes[i] ^ ((StunMessage.STUN_COOKIE >>> (24 - i * 8)) & 0xFF));
             }
             // 后12字节 XOR Transaction ID
             for (int i = 4; i < 16; i++) {

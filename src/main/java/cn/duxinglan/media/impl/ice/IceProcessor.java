@@ -18,7 +18,6 @@
  import cn.duxinglan.ice.message.StunMessage;
  import cn.duxinglan.media.core.context.ChannelContext;
  import cn.duxinglan.media.impl.TransportContext;
- import cn.duxinglan.media.transport.udp.InboundPacket;
  import io.netty.buffer.ByteBuf;
  import lombok.extern.slf4j.Slf4j;
 
@@ -84,13 +83,18 @@
          this.iceProcessorEvent = iceProcessorEvent;
      }
 
+     public IceProcessor(IceProcessorEvent iceProcessorEvent) {
+         this.iceProcessorEvent = iceProcessorEvent;
+         channelContext = null;
+     }
+
      /**
       * 处理传入的 STUN 消息数据。
       *
       * @param data 包含 STUN 消息的字节缓冲区。
       */
-     public void receiveProcess(InboundPacket data) {
-         StunMessage.decode(data.getPacket()).ifPresent(message -> {
+     public void receiveProcess(ChannelContext channelContext, ByteBuf packet) {
+         StunMessage.decode(packet).ifPresent(message -> {
              try {
                  UsernameAttribute attributes = (UsernameAttribute) message.getAttributes(AttributeType.USERNAME);
                  String[] username = attributes.getUsername().split(":");
@@ -105,8 +109,8 @@
                          PriorityAttribute priorityAttribute = (PriorityAttribute) message.getAttributes(AttributeType.PRIORITY);
                          UseCandidate useCandidate = (UseCandidate) message.getAttributes(AttributeType.USE_CANDIDATE);
                          if (useCandidate != null) {
-                             log.debug("当前通道被选择：{}", data.getChannelContext().getRemoteAddress());
-                             iceProcessorEvent.onTransportContext(transportContext);
+                             log.debug("当前通道被选择：{}", channelContext.getRemoteAddress());
+                             iceProcessorEvent.onTransportContext(channelContext, transportContext);
                          }
 
 
@@ -177,6 +181,19 @@
          return stunAttribute.getFingerprint() == calcValue;
      }
 
+     /**
+     * 根据固定头和 Magic Cookie 判断缓冲区是否包含 STUN 消息。
+     * 该方法使用随机访问读取，不会改变缓冲区的读索引。
+     *
+     * @param packet 待判断的数据包
+     * @return 如果数据包满足 STUN 消息的基本格式，则返回 true；否则返回 false
+     */
+    public boolean isStunMessage(ByteBuf packet) {
+        int readerIndex = packet.readerIndex();
+        return packet.readableBytes() >= StunMessage.STUN_DATA_HEADER_LENGTH
+                && (packet.getUnsignedByte(readerIndex) & 0xC0) == 0
+                && packet.getInt(readerIndex + 4) == StunMessage.STUN_COOKIE;
+    }
 
      /**
       * IceProcessorEvent 接口定义了与 ICE（交互式连接建立）通信相关的事件处理方法。
@@ -191,7 +208,7 @@
 
          Optional<TransportContext> findByUfrag(String ufrag);
 
-         void onTransportContext(TransportContext transportContext);
+         void onTransportContext(ChannelContext channelContext, TransportContext transportContext);
 
      }
  }

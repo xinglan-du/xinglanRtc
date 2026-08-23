@@ -14,17 +14,15 @@
  package cn.duxinglan.media.impl;
 
 
- import cn.duxinglan.ice.message.StunMessage;
  import cn.duxinglan.media.core.context.ChannelContext;
  import cn.duxinglan.media.core.transport.IMediaProcessor;
  import cn.duxinglan.media.impl.dtls.DtlsContext;
+ import cn.duxinglan.media.impl.dtls.DtlsOutputPacket;
  import cn.duxinglan.media.impl.dtls.DtlsProcessor;
  import cn.duxinglan.media.impl.dtls.SrtpProfilesType;
- import cn.duxinglan.media.impl.ice.IceProcessor;
- import cn.duxinglan.media.impl.rtp.SrtpProcessor;
  import cn.duxinglan.media.impl.protocol.rtcp.RtcpGroupPacket;
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
- import cn.duxinglan.media.impl.dtls.DtlsOutputPacket;
+ import cn.duxinglan.media.impl.rtp.SrtpProcessor;
  import cn.duxinglan.media.transport.udp.BasePacket;
  import cn.duxinglan.media.transport.udp.InboundPacket;
  import cn.duxinglan.media.transport.udp.OutboundPacket;
@@ -35,31 +33,27 @@
  import javax.crypto.NoSuchPaddingException;
  import java.net.InetSocketAddress;
  import java.security.NoSuchAlgorithmException;
- import java.util.Optional;
 
  @Slf4j
- public class WebrtcTransportSession implements IMediaProcessor<InboundPacket, OutboundPacket>, TransportContextLookup, IceProcessor.IceProcessorEvent, DtlsContext.DtlsShakeHandsCallback {
+ public class WebrtcTransportSession implements IMediaProcessor<InboundPacket, OutboundPacket>, DtlsContext.DtlsShakeHandsCallback {
 
-
-     private final IceProcessor iceProcessor;
 
      private final DtlsProcessor dtlsProcessor;
 
-
-     private final TransportContextLookup transportContextLookup;
-
      private final ChannelContext channelContext;
 
-     private TransportContext transportContext;
+     private final TransportContext transportContext;
 
      private SrtpProcessor srtpProcessor;
 
-     public WebrtcTransportSession(ChannelContext channelContext, TransportContextLookup transportContextLookup) {
+     public WebrtcTransportSession(ChannelContext channelContext, TransportContext transportContext) {
          log.info("创建WebrtcTransportSession对象，远端地址为：{}", channelContext.getRemoteAddress());
          this.channelContext = channelContext;
-         this.transportContextLookup = transportContextLookup;
-         this.iceProcessor = new IceProcessor(channelContext, this);
+         this.transportContext = transportContext;
          this.dtlsProcessor = new DtlsProcessor();
+         this.transportContext.getSession().addChannelContext(channelContext);
+         dtlsProcessor.setTransportContext(transportContext, channelContext, this);
+
      }
 
      @Override
@@ -73,8 +67,6 @@
              srtpProcessor.receiveProcess(data);
          } else if (b >= 20 && b <= 63) {
              dtlsProcessor.receiveProcess(data);
-         } else if ((b & 0xC0) == 0) {
-             iceProcessor.receiveProcess(data);
          } else {
              log.warn("接收到到未知消息：{}", b);
          }
@@ -95,19 +87,14 @@
 
          if (packet instanceof DtlsOutputPacket dtlsOutputPacket) {
              return dtlsProcessor.sendProcess(data.channelContext(), dtlsOutputPacket);
-         } else if (packet instanceof StunMessage stunMessage) {
-             return iceProcessor.sendProcess(data.channelContext(), stunMessage);
          }
 
          return null;
      }
 
-     @Override
-     public Optional<TransportContext> findByUfrag(String ufrag) {
-         return transportContextLookup.findByUfrag(ufrag);
-     }
 
-     @Override
+
+   /*  @Override
      public void onTransportContext(TransportContext transportContext) {
          if (this.transportContext == transportContext) {
              return;
@@ -115,7 +102,7 @@
          this.transportContext = transportContext;
          this.transportContext.getSession().addChannelContext(channelContext);
          dtlsProcessor.setTransportContext(transportContext, channelContext, this);
-     }
+     }*/
 
      @Override
      public void notifyHandshakeComplete(SrtpProfilesType srtpProfilesType, byte[] keyingMaterial) {

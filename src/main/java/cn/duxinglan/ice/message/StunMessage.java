@@ -14,7 +14,6 @@
  package cn.duxinglan.ice.message;
 
  import cn.duxinglan.ice.StunAttributeFactory;
- import cn.duxinglan.ice.StunUtils;
  import cn.duxinglan.ice.attribute.*;
  import cn.duxinglan.media.transport.udp.BasePacket;
  import io.netty.buffer.ByteBuf;
@@ -209,7 +208,7 @@
          ByteBuffer buf = byteBuf.nioBuffer(0, expandLength + STUN_DATA_HEADER_LENGTH);
          crc32.update(buf);
          // 转换成 4 字节大端序
-         return crc32.getValue() ^ StunUtils.FINGERPRINT_XOR;
+         return crc32.getValue() ^ FINGERPRINT_XOR;
      }
 
      /**

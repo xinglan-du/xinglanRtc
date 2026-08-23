@@ -14,6 +14,7 @@
  */
 package cn.duxinglan.media.service;
 
+import cn.duxinglan.ice.message.StunMessage;
 import cn.duxinglan.media.config.WebrtcConfig;
 import cn.duxinglan.media.core.context.ChannelContext;
 import cn.duxinglan.media.core.endpoint.EndpointFactory;
@@ -23,11 +24,12 @@ import cn.duxinglan.media.core.signaling.SignalMessage;
 import cn.duxinglan.media.core.signaling.SignalServer;
 import cn.duxinglan.media.core.transport.ChannelHandler;
 import cn.duxinglan.media.impl.TransportContext;
-import cn.duxinglan.media.impl.TransportContextLookup;
 import cn.duxinglan.media.impl.WebrtcTransportSession;
+import cn.duxinglan.media.impl.ice.IceProcessor;
 import cn.duxinglan.media.impl.signaling.WsSignalingConnection;
-import cn.duxinglan.media.impl.webrtc.endpoint.WebRtcEndpoint;
 import cn.duxinglan.media.impl.signaling.webrtc.WebsocketSignalingBootstrap;
+import cn.duxinglan.media.impl.webrtc.endpoint.WebRtcEndpoint;
+import cn.duxinglan.media.transport.udp.BasePacket;
 import cn.duxinglan.media.transport.udp.InboundPacket;
 import cn.duxinglan.media.transport.udp.OutboundPacket;
 import cn.duxinglan.media.transport.udp.UdpChannel;
@@ -47,7 +49,7 @@ import java.util.concurrent.Executors;
 
 
 @Slf4j
-public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerContext>, WebRtcEndpoint.WebrtcProcessorEvent, TransportContextLookup {
+public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerContext>, WebRtcEndpoint.WebrtcProcessorEvent, IceProcessor.IceProcessorEvent {
 
     private final WebsocketSignalingBootstrap websocketSignalingBootstrap;
 
@@ -74,6 +76,9 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     private final Map<String, TransportContext> iceContextMap = new ConcurrentHashMap<>();
 
     private final ChannelHandlerImpl channelHandler;
+
+
+    IceProcessor iceProcessor = new IceProcessor(this);
 
 
     public WebrtcService(WebrtcConfig config) {
@@ -149,6 +154,11 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         return Optional.ofNullable(transportContext);
     }
 
+    @Override
+    public void onTransportContext(ChannelContext channelContext, TransportContext transportContext) {
+        webrtcNodeServerMap.computeIfAbsent(channelContext, k -> new WebrtcTransportSession(k, transportContext));
+    }
+
 
     private class ChannelHandlerImpl extends ChannelHandler {
 
@@ -164,13 +174,28 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         @Override
         public void read(InboundPacket inboundPacket) {
             ChannelContext channelContext = inboundPacket.getChannelContext();
-            WebrtcTransportSession webrtcTransportSession = webrtcNodeServerMap.computeIfAbsent(channelContext, k -> new WebrtcTransportSession(k, WebrtcService.this));
-            webrtcTransportSession.receiveProcess(inboundPacket);
+
+            //这里需要优先处理stun消息，当stuc消息认证成功后才需要长久WebrtcTransportSession
+
+            ByteBuf packet = inboundPacket.getPacket();
+
+            if (iceProcessor.isStunMessage(packet)) {
+                iceProcessor.receiveProcess(channelContext, packet);
+                return;
+            }
+
+            if (webrtcNodeServerMap.containsKey(channelContext)) {
+                webrtcNodeServerMap.get(channelContext).receiveProcess(inboundPacket);
+            }
         }
 
         @Override
         public ByteBuf write(OutboundPacket outboundPacket) {
             ChannelContext channelContext = outboundPacket.channelContext();
+            BasePacket packet = outboundPacket.packet();
+            if (packet instanceof StunMessage stunMessage) {
+                return iceProcessor.sendProcess(channelContext, stunMessage);
+            }
 
             WebrtcTransportSession webrtcTransportSession = webrtcNodeServerMap.get(channelContext);
             if (webrtcTransportSession == null) {
