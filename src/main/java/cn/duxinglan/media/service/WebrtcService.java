@@ -78,7 +78,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     private final ChannelHandlerImpl channelHandler;
 
 
-    IceProcessor iceProcessor = new IceProcessor(this);
+    private final IceProcessor iceProcessor = new IceProcessor(this);
 
 
     public WebrtcService(WebrtcConfig config) {
