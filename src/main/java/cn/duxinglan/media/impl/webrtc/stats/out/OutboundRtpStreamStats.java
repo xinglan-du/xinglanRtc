@@ -138,32 +138,6 @@
      // 当前最新 RTP timestamp
      private long rtpTimestamp;
 
-     /**
-      * 用于存储基于 NTP (Network Time Protocol, 网络时间协议) 的 64 位时间戳。
-      * <p>
-      * baseNtp64 是一个长整型变量，遵循 NTP 时间格式：
-      * - 高 32 位表示自 1900 年 1 月 1 日以来的秒数。
-      * - 低 32 位表示当前秒内的小数部分，以 2^-32 秒为单位。
-      * <p>
-      * 主要用途包括：
-      * 1. 作为时间锚点，与 RTP 时间戳进行映射，从而支持时间同步和流媒体的播放调度。
-      * 2. 在发送方和接收方之间进行时间对齐，用于生成或解析 RTCP 的 Sender Report。
-      * 3. 用于计算和分析音视频流中的延时和抖动。
-      */
-     // ===== SR 时间锚点 =====
-     private long baseNtp64;
-
-     /**
-      * 用于存储基础 RTP 时间戳 (RTP Timestamp) 值。
-      * <p>
-      * baseRtpTimestamp 表示 RTP 流的基准时间戳，通常用于计算相对时间或同步流媒体数据。
-      * 该值通常在初始化 RTP 会话时设置，并在后续计算过程中用于生成或对齐 RTP 时间戳。
-      * 应用场景包括但不限于：
-      * 1. RTP 流的时间戳偏移计算。
-      * 2. 发送端和接收端时钟同步。
-      * 3. 在生成发送报告 (Sender Report) 时用作参考时间。
-      */
-     private long baseRtpTimestamp;
 
      /**
       * 表示当前媒体的时钟速率 (clock rate)。
@@ -202,12 +176,6 @@
              this.clockRate = payload.getClockRate();
          }
 
-         // 初始化 SR 时间锚点
-         if (packetCount == 0) {
-             baseNtp64 = ntpNow64();
-             baseRtpTimestamp = rtpPacket.getTimestamp();
-         }
-
          this.rtpTimestamp = rtpPacket.getTimestamp();
 
          packetCount++;
@@ -215,27 +183,13 @@
      }
 
 
-     /**
-      * NTP 时间（RFC标准）
-      */
-     private long ntpNow64() {
-
-         long nowMs = System.currentTimeMillis();
-
-         long sec = (nowMs / 1000) + 2208988800L;
-         long ms = nowMs % 1000;
-
-         long frac = (ms * 0x100000000L) / 1000;
-
-         return (sec << 32) | (frac & 0xFFFFFFFFL);
-     }
-
-     public SenderReportSnapshot generatedSenderReportSnapshot() {
-         long ntp64 = ntpNow64();
-//         log.info("转换后的时间：{}", instant);
+     public SenderReportSnapshot generatedSenderReportSnapshot(
+             long mappedNtp64,
+             long mappedRtpTimestamp
+     ) {
          return new SenderReportSnapshot(
-                 ntp64,
-                 rtpTimestamp,
+                 mappedNtp64,
+                 mappedRtpTimestamp,
                  packetCount,
                  octetCount
          );

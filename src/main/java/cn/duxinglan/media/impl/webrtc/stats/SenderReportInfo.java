@@ -15,73 +15,58 @@
 
 
  import cn.duxinglan.media.impl.protocol.rtcp.SenderReportRtcpPacket;
- import lombok.Getter;
  import lombok.extern.slf4j.Slf4j;
 
+ import java.util.Optional;
+ import java.util.concurrent.atomic.AtomicReference;
+
  @Slf4j
- @Getter
  public class SenderReportInfo {
 
-     /**
-      * 最近一次 SR 的 NTP(64bit)
-      */
-     private long ntp64;
-
-     /**
-      * 最近一次 SR 的 RTP Timestamp
-      */
-     private long rtpTimestamp;
-
-     /**
-      * 本地收到 SR 的时间
-      */
-     private long arrivalNs;
-
-     /**
-      * NTP 转换后的 ns
-      */
-     private long ntpNs;
-
-     /**
-      * Sender Packet Count
-      */
-     private long senderPacketCount;
-
-     /**
-      * Sender Octet Count
-      */
-     private long senderOctetCount;
-
-     /**
-      * middle 32 bits of NTP
-      */
-     private long lsr;
-
-     private boolean received;
-
+     private final AtomicReference<SenderClockSnapshot> latestSnapshot = new AtomicReference<>();
 
      public void onSrInfo(SenderReportRtcpPacket senderReportRtcpPacket) {
-         // 组装 64 位 NTP 时间戳
-         this.ntp64 = ((senderReportRtcpPacket.getNtpSec() & 0xFFFFFFFFL) << 32)
+         long ntp64 = ((senderReportRtcpPacket.getNtpSec() & 0xFFFFFFFFL) << 32)
                  | (senderReportRtcpPacket.getNtpFrac() & 0xFFFFFFFFL);
-//         log.info("接收sec:{},接收frac:{},接受时间：{}", senderReportRtcpPacket.getNtpSec(), senderReportRtcpPacket.getNtpFrac(), ntp64);
 
+         long arrivalNs = System.nanoTime();
 
-         this.arrivalNs = System.nanoTime();               // SR 到达时刻（单调时钟）
-         this.rtpTimestamp = senderReportRtcpPacket.getRtpTimestamp();
-         this.ntpNs = ntp64ToNs(ntp64);                   // 转换为纳秒
-         this.senderPacketCount = senderReportRtcpPacket.getSenderPacketCount();
-         this.senderOctetCount = senderReportRtcpPacket.getSenderOctetCount();
-         this.received = true;
+         SenderClockSnapshot snapshot = new SenderClockSnapshot(
+                 ntp64,
+                 senderReportRtcpPacket.getRtpTimestamp(),
+                 arrivalNs,
+                 senderReportRtcpPacket.getSenderPacketCount(),
+                 senderReportRtcpPacket.getSenderOctetCount()
+         );
 
-         // LSR = middle 32 bits of NTP，用于 RR 中的 last SR timestamp
-         this.lsr = (ntp64 >> 16) & 0xFFFFFFFFL;
+         latestSnapshot.set(snapshot);
+         log.debug("接收SR: {}", snapshot);
+
      }
 
-     // 工具方法：NTP 64 位 → 纳秒
-     private long ntp64ToNs(long ntp64) {
-         long sec = ntp64 >>> 32;                 // 高 32 位：秒
-         long frac = ntp64 & 0xFFFFFFFFL;         // 低 32 位：小数部分
-         return sec * 1_000_000_000L + ((frac * 1_000_000_000L) >>> 32);
+
+
+     public Optional<SenderClockSnapshot> getLatestSenderClockSnapshot() {
+         return Optional.ofNullable(latestSnapshot.get());
+     }
+
+     public record SenderClockSnapshot(
+             long ntp64,
+             long rtpTimestamp,
+             long arrivalNs,
+             long senderPacketCount,
+             long senderOctetCount
+     ) {
+
+         public long lsr() {
+             return (ntp64 >>> 16) & 0xFFFFFFFFL;
+         }
+
+         public long ntpEpochNanos() {
+             long seconds = ntp64 >>> 32;
+             long fraction = ntp64 & 0xFFFFFFFFL;
+             return seconds * 1_000_000_000L
+                     + ((fraction * 1_000_000_000L) >>> 32);
+         }
      }
  }

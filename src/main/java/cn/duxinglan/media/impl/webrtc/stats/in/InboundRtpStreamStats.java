@@ -25,6 +25,7 @@
  import lombok.extern.slf4j.Slf4j;
 
  import java.util.Map;
+ import java.util.Optional;
 
  @Slf4j
  @Data
@@ -90,12 +91,12 @@
       * 生成接收报告的快照，包括丢包信息、最大序列号、抖动及相应时间戳信息。
       *
       * @return ReceiverReportSnapshot 包含接收报告信息的快照实例：
-      *         - fractionLost: 丢包率（百分比）。
-      *         - cumulativeLost: 累计丢包数。
-      *         - extendedMaxSeq: 接收的扩展最大序列号。
-      *         - jitter: 抖动值。
-      *         - lsr: 最后发送报告的时间戳。
-      *         - dlsr: 从最后发送报告到当前的延迟时间。
+      * - fractionLost: 丢包率（百分比）。
+      * - cumulativeLost: 累计丢包数。
+      * - extendedMaxSeq: 接收的扩展最大序列号。
+      * - jitter: 抖动值。
+      * - lsr: 最后发送报告的时间戳。
+      * - dlsr: 从最后发送报告到当前的延迟时间。
       */
      public ReceiverReportSnapshot generatedReceiverReport() {
 
@@ -105,11 +106,11 @@
          long lsr = 0;
          long dlsr = 0;
 
-         if (senderReportInfo.isReceived()) {
-             lsr = senderReportInfo.getLsr();
-
-             long delayNs = System.nanoTime() - senderReportInfo.getArrivalNs();
-
+         Optional<SenderReportInfo.SenderClockSnapshot> latestSenderClockSnapshot = senderReportInfo.getLatestSenderClockSnapshot();
+         if (latestSenderClockSnapshot.isPresent()) {
+             SenderReportInfo.SenderClockSnapshot senderClockSnapshot = latestSenderClockSnapshot.get();
+             lsr = senderClockSnapshot.lsr();
+             long delayNs = System.nanoTime() - senderClockSnapshot.arrivalNs();
              dlsr = (delayNs * 65536L) / 1_000_000_000L;
          }
 

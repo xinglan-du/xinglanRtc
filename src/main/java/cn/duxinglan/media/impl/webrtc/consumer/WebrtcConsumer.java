@@ -26,7 +26,7 @@
  import cn.duxinglan.media.impl.protocol.rtp.extension.RtpExtensionProfileSelector;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
- import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
+ import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
  import cn.duxinglan.media.impl.webrtc.stats.out.OutboundRtpStreamStats;
  import cn.duxinglan.sdp.entity.ssrc.SSRC;
  import lombok.Getter;
@@ -93,7 +93,6 @@
      }
 
 
-
      @Override
      public void onRtpPacket(RtpPacket packet, List<ExtensionData> extensionData) {
          RtpPacket rtpPacket = new RtpPacket();
@@ -137,6 +136,9 @@
       */
      private List<ExtensionElement> mapHeaderExtensions(List<ExtensionData> extensionDataList) {
          List<ExtensionElement> mappedElements = new ArrayList<>();
+         if (extensionDataList == null || extensionDataList.isEmpty()) {
+             return mappedElements;
+         }
          for (ExtensionData extensionData : extensionDataList) {
              outboundMediaLineContext.extensionTypeToExtensionId(extensionData.type()).ifPresent(id ->
                      mappedElements.add(new ExtensionElement(id,
@@ -170,7 +172,12 @@
          }
          Long mainSsrc = getMainSsrc();
          OutboundRtpStreamStats outboundRtpStreamStats = outboundRtpStream.get(mainSsrc);
-         SenderReportSnapshot senderReportSnapshot = outboundRtpStreamStats.generatedSenderReportSnapshot();
+         Optional<SenderReportInfo.SenderClockSnapshot> latestSenderClockSnapshot = mediaStreamControl.getLatestSenderClockSnapshot();
+         if (latestSenderClockSnapshot.isEmpty()) {
+             return null;
+         }
+         SenderReportInfo.SenderClockSnapshot senderClockSnapshot = latestSenderClockSnapshot.get();
+         SenderReportSnapshot senderReportSnapshot = outboundRtpStreamStats.generatedSenderReportSnapshot(senderClockSnapshot.ntp64(), senderClockSnapshot.rtpTimestamp());
          SenderReportRtcpPacket senderReportRtcpPacket = new SenderReportRtcpPacket();
          senderReportRtcpPacket.setVersion((byte) 2);
          senderReportRtcpPacket.setPadding((byte) 0);
@@ -179,7 +186,7 @@
          senderReportRtcpPacket.setLength((28 / 4) - 1);
          senderReportRtcpPacket.setSsrc(mainSsrc);
 
-         senderReportRtcpPacket.setNtpSec((senderReportSnapshot.ntp64() >> 32));
+         senderReportRtcpPacket.setNtpSec((senderReportSnapshot.ntp64() >>> 32));
          senderReportRtcpPacket.setNtpFrac(senderReportSnapshot.ntp64() & 0xFFFFFFFFL);
          senderReportRtcpPacket.setRtpTimestamp(senderReportSnapshot.rtpTimestamp());
          senderReportRtcpPacket.setSenderPacketCount(senderReportSnapshot.senderPacketCount());

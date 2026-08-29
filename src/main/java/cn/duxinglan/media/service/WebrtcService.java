@@ -172,9 +172,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
             ChannelContext channelContext = inboundPacket.getChannelContext();
 
             //这里需要优先处理stun消息，当stuc消息认证成功后才需要长久WebrtcTransportSession
-
             ByteBuf packet = inboundPacket.getPacket();
-
             if (iceProcessor.isStunMessage(packet)) {
                 iceProcessor.receiveProcess(channelContext, packet);
                 return;

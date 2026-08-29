@@ -13,6 +13,10 @@
   */
  package cn.duxinglan.media.core.stream;
 
+ import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
+
+ import java.util.Optional;
+
  /**
   * MediaStreamControl 接口定义了媒体流的控制逻辑。
   * <p>
@@ -34,4 +38,16 @@
       */
      void onPLI();
 
+     /**
+      * 获取最新的发送方时钟快照。
+      * <p>
+      * 该方法返回一个封装了发送方报告的时钟数据的 {@code Optional} 实例，
+      * 如果当前没有可用的时钟快照，则返回 {@code Optional.empty()}。
+      * 发送方时钟快照通常包含 NTP 时间戳、RTP 时间戳、到达时间等信息，
+      * 可用于后续的同步或统计分析。
+      *
+      * @return 一个封装了最新的发送方时钟快照的 {@code Optional} 实例；
+      * 如果没有可用的时钟快照，则返回 {@code Optional.empty()}。
+      */
+     Optional<SenderReportInfo.SenderClockSnapshot> getLatestSenderClockSnapshot();
  }

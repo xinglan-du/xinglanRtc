@@ -25,6 +25,7 @@
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
+ import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
  import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
  import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
@@ -34,6 +35,7 @@
  import java.util.ArrayList;
  import java.util.List;
  import java.util.Map;
+ import java.util.Optional;
  import java.util.concurrent.ConcurrentHashMap;
  import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -88,7 +90,7 @@
          }
 
          for (MediaSink sink : sinks) {
-             sink.onRtpPacket(rtpPacket,extensionData);
+             sink.onRtpPacket(rtpPacket, extensionData);
          }
      }
 
@@ -99,7 +101,7 @@
       *
       * @param extensionElements 扩展元素的列表，每个元素包含扩展的标识、长度以及数据。
       * @return 包含扩展数据信息的列表，列表中的 {@code ExtensionData} 对象表示每个扩展的信息。
-      *         如果扩展标识无法映射到有效的扩展类型，则该扩展元素会被跳过。
+      * 如果扩展标识无法映射到有效的扩展类型，则该扩展元素会被跳过。
       */
      public List<ExtensionData> convertExtensions(List<ExtensionElement> extensionElements) {
          List<ExtensionData> extensionDataList = new ArrayList<>();
@@ -131,9 +133,6 @@
          Long mainSsrc = getMainSsrc();
          InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.get(mainSsrc);
 
-         if (!inboundRtpStreamStats.getSenderReportInfo().isReceived()) {
-             return null;
-         }
 
          ReceiverReportSnapshot snapshot = inboundRtpStreamStats.generatedReceiverReport();
          ReceiverReportRtcpPacket receiverReportRtcpPacket = new ReceiverReportRtcpPacket();
@@ -155,6 +154,8 @@
          receiverReportBlock.setDelaySeconds(0);
          receiverReportRtcpPacket.addReceiverReportBlock(receiverReportBlock);
          return receiverReportRtcpPacket;
+
+
      }
 
 
@@ -197,6 +198,16 @@
          psFbRtcpPacket.setSenderSsrc(1);
          psFbRtcpPacket.setMediaSsrc(inboundMediaLineContext.getMainSsrc());
          this.producerEvent.onRtcpPacket(new RtcpGroupPacket(psFbRtcpPacket));
+     }
+
+     @Override
+     public Optional<SenderReportInfo.SenderClockSnapshot> getLatestSenderClockSnapshot() {
+         Long mainSsrc = getMainSsrc();
+         InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.get(mainSsrc);
+         if (inboundRtpStreamStats == null){
+             return Optional.empty();
+         }
+         return inboundRtpStreamStats.getSenderReportInfo().getLatestSenderClockSnapshot();
      }
 
 
