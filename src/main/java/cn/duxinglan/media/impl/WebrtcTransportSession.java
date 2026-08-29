@@ -93,17 +93,6 @@
      }
 
 
-
-   /*  @Override
-     public void onTransportContext(TransportContext transportContext) {
-         if (this.transportContext == transportContext) {
-             return;
-         }
-         this.transportContext = transportContext;
-         this.transportContext.getSession().addChannelContext(channelContext);
-         dtlsProcessor.setTransportContext(transportContext, channelContext, this);
-     }*/
-
      @Override
      public void notifyHandshakeComplete(SrtpProfilesType srtpProfilesType, byte[] keyingMaterial) {
          try {
@@ -117,7 +106,7 @@
      @Override
      public void onConnected(DtlsContext.DtlsState state) {
          if (state == DtlsContext.DtlsState.CONNECTED) {
-             log.info("媒体通道建立成功");
+             log.info("dtls认证完成，媒体通道建立成功");
 
          }
      }

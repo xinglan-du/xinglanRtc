@@ -43,20 +43,6 @@
  @Slf4j
  public class IceProcessor {
 
-     /**
-      * 表示通道的上下文信息，用于进行网络通信。
-      * <p>
-      * channelContext 是 IceProcessor 类中一个关键的不可变字段，通过其可以获取远程地址、
-      * 分配缓冲区以及发送数据的能力。它与 ICE（交互式连接建立）通信密切相关。
-      * <p>
-      * 主要功能：
-      * - 提供远程地址的访问接口。
-      * - 允许分配指定长度的缓冲区（ByteBuf）。
-      * - 提供向远程目标发送数据的能力。
-      * <p>
-      * 该字段被用作与底层网络通道的抽象接口，支持 IceProcessor 类中对数据的处理与传输。
-      */
-     private final ChannelContext channelContext;
 
      /**
       * 表示用于处理 ICE（交互式连接建立）的事件回调的接口实例。
@@ -72,26 +58,20 @@
       */
      private final IceProcessorEvent iceProcessorEvent;
 
-     /**
-      * IceProcessor 构造方法，用于初始化 ICE 处理器实例。
-      *
-      * @param channelContext    用于网络通信的上下文，负责与远程端点之间的数据交互。
-      * @param iceProcessorEvent 事件回调接口，处理与 ICE 相关的业务逻辑，如上下文管理和事件触发。
-      */
-     public IceProcessor(ChannelContext channelContext, IceProcessorEvent iceProcessorEvent) {
-         this.channelContext = channelContext;
-         this.iceProcessorEvent = iceProcessorEvent;
-     }
 
      public IceProcessor(IceProcessorEvent iceProcessorEvent) {
          this.iceProcessorEvent = iceProcessorEvent;
-         channelContext = null;
      }
 
      /**
-      * 处理传入的 STUN 消息数据。
+      * 处理接收的 STUN 消息数据包的逻辑。
       *
-      * @param data 包含 STUN 消息的字节缓冲区。
+      * 该方法的主要功能包括解码收到的数据包、验证消息的完整性以及根据特定的 STUN 属性更新通道状态。
+      * 如果接收到正确的绑定请求消息，本方法会发送一个绑定响应消息，并根据消息的 USE-CANDIDATE 属性
+      * 决定是否将当前通道标记为被选中。
+      *
+      * @param channelContext 通道上下文实例，提供远程地址、数据发送和缓冲区分配功能。
+      * @param packet         收到的 STUN 数据包，包含需要处理的网络数据。
       */
      public void receiveProcess(ChannelContext channelContext, ByteBuf packet) {
          StunMessage.decode(packet).ifPresent(message -> {

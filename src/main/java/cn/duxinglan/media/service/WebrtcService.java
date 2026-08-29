@@ -161,13 +161,9 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
 
 
     private class ChannelHandlerImpl extends ChannelHandler {
-
-
         public ChannelHandlerImpl(cn.duxinglan.media.core.Channel channel, Executor executor) {
             super(channel, executor, new RtpTransportListener());
         }
-
-
     }
 
     private class RtpTransportListener implements ChannelHandler.TransportListener {
