@@ -27,5 +27,10 @@
  public interface ChannelListener {
 
 
+     /**
+      * 同步接管原始入站引用，所有返回和异常路径必须负责释放；异步处理需保留独立引用。
+      * @param socketAddress 远端地址
+      * @param packet 调用方移交的一次引用
+      */
      void receive(InetSocketAddress socketAddress, ByteBuf packet);
  }

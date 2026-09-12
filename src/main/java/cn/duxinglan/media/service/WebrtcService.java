@@ -22,17 +22,14 @@ import cn.duxinglan.media.core.signaling.ISignalingChannelEvent;
 import cn.duxinglan.media.core.signaling.ProtocolType;
 import cn.duxinglan.media.core.signaling.SignalMessage;
 import cn.duxinglan.media.core.signaling.SignalServer;
-import cn.duxinglan.media.core.transport.ChannelHandler;
 import cn.duxinglan.media.impl.TransportContext;
 import cn.duxinglan.media.impl.WebrtcTransportSession;
 import cn.duxinglan.media.impl.ice.IceProcessor;
 import cn.duxinglan.media.impl.signaling.WsSignalingConnection;
 import cn.duxinglan.media.impl.signaling.webrtc.WebsocketSignalingBootstrap;
+import cn.duxinglan.media.impl.webrtc.WebrtcSession;
 import cn.duxinglan.media.impl.webrtc.endpoint.WebRtcEndpoint;
-import cn.duxinglan.media.transport.udp.BasePacket;
-import cn.duxinglan.media.transport.udp.InboundPacket;
-import cn.duxinglan.media.transport.udp.OutboundPacket;
-import cn.duxinglan.media.transport.udp.UdpChannel;
+import cn.duxinglan.media.transport.udp.*;
 import cn.duxinglan.room.RoomService;
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
@@ -42,24 +39,17 @@ import io.netty.util.concurrent.DefaultThreadFactory;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Optional;
-import java.util.ArrayList;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-import cn.duxinglan.media.impl.webrtc.WebrtcSession;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 
-/** 管理信令、独立 STUN 线程、固定媒体执行器、阻塞握手任务及 UDP 生命周期。 */
+/** 管理远端关联、入站分流、信令、STUN 和媒体执行器及 UDP 生命周期。 */
 @Slf4j
-public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerContext>, WebRtcEndpoint.WebrtcProcessorEvent, IceProcessor.IceProcessorEvent {
+public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerContext>, WebRtcEndpoint.WebrtcProcessorEvent, IceProcessor.IceProcessorEvent, ChannelListener {
 
     private final WebsocketSignalingBootstrap websocketSignalingBootstrap;
 
@@ -99,7 +89,10 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
 
     private final Map<String, TransportContext> iceContextMap = new ConcurrentHashMap<>();
 
-    private final ChannelHandlerImpl channelHandler;
+    /** 保护入站分流与停止接纳，避免停止后重新创建远端上下文。 */
+    private final Object inboundLock = new Object();
+    /** 地址对应的稳定远端身份，生命周期清理与接收线程可并发访问。 */
+    private final Map<InetSocketAddress, UdpChannelContext> channelContextMap = new ConcurrentHashMap<>();
 
 
     private final IceProcessor iceProcessor = new IceProcessor(this);
@@ -121,8 +114,8 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
             throw new IllegalArgumentException("mediaThreadCount must be positive");
         }
         websocketSignalingBootstrap = new WebsocketSignalingBootstrap(config.getSignalingPort(), config.getSignalingPath(), this);
-        this.udpChannel = new UdpChannel(config.getWebrtcRtpPort());
-        this.channelHandler = new ChannelHandlerImpl(this.udpChannel);
+        this.udpChannel = new UdpChannel(config.getWebrtcRtpPort(),config.getMaxEncodedQueueSize());
+        this.udpChannel.setChannelListener(this);
 
         // 服务统一分配固定线程，每个会话只在创建时选择一次
         int mediaThreadCount = config.getMediaThreadCount();
@@ -161,8 +154,6 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
      */
     public void start() throws IOException {
         this.udpChannel.start();
-        // UDP 资源就绪后启动唯一发送线程，再接纳新的信令会话
-        this.channelHandler.startEncodedSending();
         this.websocketSignalingBootstrap.start();
         Runtime.getRuntime().addShutdownHook(new Thread(this::stop, "webrtc-shutdown"));
     }
@@ -272,7 +263,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
             webrtcNodeServerMap.entrySet().removeIf(entry -> {
                 if (!entry.getValue().getSessionId().equals(sessionId)) return false;
                 entry.getValue().close();
-                channelHandler.removeChannelContext(entry.getKey());
+                removeChannelContext(entry.getKey());
                 return true;
             });
         }
@@ -303,7 +294,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         } catch (RejectedExecutionException e) {
             log.debug("STUN队列已满或执行器已关闭，丢弃数据，远端地址:{}", channelContext.getRemoteAddress());
         } finally {
-            // 提交失败时执行器未接管，提交方释放额外引用，原始引用仍由 ChannelHandler 管理
+            // 提交失败时执行器未接管，提交方释放额外引用，原始引用仍由服务接收入口管理
             if (!submitted) retainedPacket.release();
         }
     }
@@ -323,7 +314,12 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
             if (!stopped.compareAndSet(false, true)) return;
             closing = new ArrayList<>(endpoints.values());
         }
-        channelHandler.stopReceiving();
+        udpChannel.stopReceiving();
+        synchronized (inboundLock) {
+            // stopped 已置位；接收入口不能在停止后创建新的远端身份
+            channelContextMap.values().forEach(UdpChannelContext::close);
+            channelContextMap.clear();
+        }
         // 接纳已停止，排队 STUN 跳过业务但仍释放引用，不能 shutdownNow 丢弃资源任务
         stunExecutor.shutdown();
         try {
@@ -351,7 +347,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         if (!mediaExecutorGroup.shutdownGracefully(0, 10, TimeUnit.SECONDS).awaitUninterruptibly(15000)) {
             log.warn("媒体执行器未在期限内关闭");
         }
-        channelHandler.closeEncodedSending();
+        udpChannel.closeEncodedSending();
         executor.shutdown();
         try {
             if (!executor.awaitTermination(5, TimeUnit.SECONDS)) log.warn("DTLS握手任务未及时退出");
@@ -363,69 +359,62 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         websocketSignalingBootstrap.stop();
     }
 
-    /** 为 UDP 通道连接服务内的协议分流器，并由基类管理专用发送线程。 */
-    private class ChannelHandlerImpl extends ChannelHandler {
-        /**
-         * 创建尚未启动发送线程的通道处理器。
-         * @param channel UDP 通道
-         */
-        public ChannelHandlerImpl(cn.duxinglan.media.core.Channel channel) {
-            super(channel, new RtpTransportListener());
+    /**
+     * 从地址索引中移除指定身份，并关闭其发送能力，保留同地址后来创建的身份。
+     * @param context 已关闭传输的远端上下文
+     */
+    private void removeChannelContext(ChannelContext context) {
+        channelContextMap.remove(context.getRemoteAddress(), context);
+        if (context instanceof UdpChannelContext udpContext) udpContext.close();
+    }
+
+    /**
+     * 接管 UDP 原始引用，在接收线程记录到达时间并直接分流到 STUN 或所属 Session。
+     * 不修改原始索引，所有路径释放原始引用；异步入口自行保留额外引用。
+     * @param socketAddress 远端地址
+     * @param packet 接管的一次缓冲区引用
+     */
+    @Override
+    public void receive(InetSocketAddress socketAddress, ByteBuf packet) {
+        long arrivalTimeNs = System.nanoTime();
+        try {
+            synchronized (inboundLock) {
+                if (stopped.get() || !packet.isReadable()) return;
+                UdpChannelContext context = channelContextMap.computeIfAbsent(socketAddress,
+                        address -> new UdpChannelContext(udpChannel, address, this::encodeControlPacket));
+                // STUN 尚未认证时可以没有 Session，使用稳定远端身份完成异步认证和回复
+                if (iceProcessor.isStunMessage(packet)) {
+                    submitStunPacket(context, packet);
+                    return;
+                }
+                WebrtcTransportSession session = webrtcNodeServerMap.get(context);
+                if (session != null) {
+                    session.submitInboundPacket(new InboundPacket(context, arrivalTimeNs, packet));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("UDP入站分流失败，远端地址:{}", socketAddress, e);
+        } finally {
+            packet.release();
         }
     }
 
-    /** 在 UDP 接收线程分流到 STUN 或 Session 执行器，在 STUN 或 DTLS 调用线程同步编码控制报文。 */
-    private class RtpTransportListener implements ChannelHandler.TransportListener {
-        /**
-         * 轻量分流入站包，STUN 线程或所属 Session 接管额外引用；本方法不修改原始索引。
-         * @param inboundPacket 借用的入站包
-         */
-        @Override
-        public void read(InboundPacket inboundPacket) {
-            ChannelContext channelContext = inboundPacket.getChannelContext();
-
-            // STUN 认证前可能没有 Session 关联，独立投递到控制线程
-            ByteBuf packet = inboundPacket.getPacket();
-            if (!packet.isReadable()) return;
-            if (iceProcessor.isStunMessage(packet)) {
-                submitStunPacket(channelContext, packet);
-                return;
-            }
-
-            WebrtcTransportSession transportSession =
-                    webrtcNodeServerMap.get(channelContext);
-
-            if (transportSession != null) {
-                // 投递入口已负责拒绝日志和新增引用的释放
-                transportSession.submitInboundPacket(inboundPacket);
-            }
+    /**
+     * 在 STUN 或 DTLS 调用线程同步编码控制数据，保持原有 send(BasePacket) 调用契约。
+     * @param outboundPacket 借用的控制报文
+     * @return 独立编码引用，调用方负责释放或移交；传输失效时返回 null
+     */
+    private ByteBuf encodeControlPacket(OutboundPacket outboundPacket) {
+        ChannelContext context = outboundPacket.channelContext();
+        BasePacket packet = outboundPacket.packet();
+        if (packet instanceof StunMessage stunMessage) {
+            return iceProcessor.sendProcess(context, stunMessage);
         }
-
-        /**
-         * 在调用线程同步编码控制报文；不同通道可并发调用，媒体包只允许在所属 Session 中编码。
-         * @param outboundPacket 待编码控制数据
-         * @return 调用方负责释放的输出，传输失效时为空
-         */
-        @Override
-        public ByteBuf write(OutboundPacket outboundPacket) {
-            ChannelContext channelContext = outboundPacket.channelContext();
-            BasePacket packet = outboundPacket.packet();
-            if (packet instanceof StunMessage stunMessage) {
-                return iceProcessor.sendProcess(channelContext, stunMessage);
-            }
-
-            WebrtcTransportSession webrtcTransportSession = webrtcNodeServerMap.get(channelContext);
-            if (webrtcTransportSession == null) {
-                log.debug("传输已移除，丢弃控制报文，远端地址:{}", channelContext.getRemoteAddress());
-                return null;
-            }
-
-            return webrtcTransportSession.sendProcess(outboundPacket);
-
+        WebrtcTransportSession session = webrtcNodeServerMap.get(context);
+        if (session == null) {
+            log.debug("传输已移除，丢弃控制报文，远端地址:{}", context.getRemoteAddress());
+            return null;
         }
-
-
+        return session.sendProcess(outboundPacket);
     }
-
-
 }
