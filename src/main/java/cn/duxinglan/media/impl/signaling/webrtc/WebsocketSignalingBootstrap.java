@@ -34,6 +34,7 @@ import lombok.extern.slf4j.Slf4j;
  * <p>
  * 详情请参阅项目根目录下的 LICENSE 文件。
  **/
+/** 管理 WebSocket 信令监听通道及其 I/O 执行器生命周期。 */
 @Slf4j
 public class WebsocketSignalingBootstrap {
 
@@ -87,5 +88,17 @@ public class WebsocketSignalingBootstrap {
         }
     }
 
+
+    /** 停止接纳新信令连接，不等待媒体清理。 */
+    public void stopAccepting() {
+        if (channel != null) channel.close();
+    }
+
+    /** 关闭信令执行器，服务应先关闭全部会话。 */
+    public void stop() {
+        stopAccepting();
+        bossGroup.shutdownGracefully();
+        workerGroup.shutdownGracefully();
+    }
 
 }

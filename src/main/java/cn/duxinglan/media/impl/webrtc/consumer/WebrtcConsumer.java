@@ -14,6 +14,7 @@
  package cn.duxinglan.media.impl.webrtc.consumer;
 
 
+ import cn.duxinglan.media.core.MediaSession;
  import cn.duxinglan.media.core.consumer.Consumer;
  import cn.duxinglan.media.core.stream.MediaStreamControl;
  import cn.duxinglan.media.impl.context.OutboundMediaContext;
@@ -29,14 +30,18 @@
  import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
  import cn.duxinglan.media.impl.webrtc.stats.out.OutboundRtpStreamStats;
  import cn.duxinglan.sdp.entity.ssrc.SSRC;
+ import io.netty.buffer.ByteBuf;
  import lombok.Getter;
  import lombok.extern.slf4j.Slf4j;
+ import org.jspecify.annotations.Nullable;
 
  import java.util.ArrayList;
  import java.util.List;
  import java.util.Map;
  import java.util.Optional;
  import java.util.concurrent.ConcurrentHashMap;
+ import java.util.concurrent.atomic.AtomicBoolean;
+ import cn.duxinglan.media.impl.webrtc.WebrtcSession;
 
  /**
   * 将路由后的媒体包转换为当前 WebRTC 会话协商的数据并发送给下行端点。
@@ -50,12 +55,23 @@
 
      private final ConsumerEvent consumerEvent;
 
+     /**
+      * 当前下行消费者所属的目标会话，供跨会话媒体任务投递使用。
+      * 该引用在消费者生命周期内固定，不表示当前调用线程已进入会话执行器。
+      */
+     private final MediaSession ownerSession;
+
      private final OutboundMediaContext outboundMediaContext;
 
      private final String mid;
 
 
+     /** 源会话的异步反馈入口，只在所属会话执行器中读写。 */
      private MediaStreamControl mediaStreamControl;
+     /** 源会话推送的不可变 SR 时钟快照，只在所属会话执行器中读写。 */
+     private SenderReportInfo.SenderClockSnapshot senderClockSnapshot;
+     /** 跨线程关闭门闩，关闭后排队任务只释放资源。 */
+     private final AtomicBoolean closed = new AtomicBoolean();
 
      private final Map<Long, OutboundRtpStreamStats> outboundRtpStream = new ConcurrentHashMap<>();
 
@@ -66,7 +82,17 @@
      private final RtpExtensionProfileSelector rtpExtensionProfileSelector;
 
 
-     public WebrtcConsumer(OutboundMediaContext outboundMediaContext, String mid, ConsumerEvent consumerEvent) {
+     /**
+      * 创建下行消费者，并保存所属会话以供后续投递媒体任务。
+      *
+      * @param outboundMediaContext 下行媒体协商上下文
+      * @param mid 下行媒体行标识
+      * @param consumerEvent 下行媒体包发送事件接收方
+      * @param ownerSession 当前消费者所属的目标会话
+      */
+     public WebrtcConsumer(OutboundMediaContext outboundMediaContext, String mid,
+                           ConsumerEvent consumerEvent, MediaSession ownerSession) {
+         this.ownerSession = ownerSession;
          this.outboundMediaContext = outboundMediaContext;
          this.mid = mid;
          this.outboundMediaLineContext = outboundMediaContext.getMediaLineContext(mid);
@@ -93,8 +119,102 @@
      }
 
 
+     /**
+      * 为单个异步消费者创建独占的转发消息，不修改输入包或输入缓冲区索引。
+      * 复制转发所需头字段、CSRC 和扩展字节，payload 取得一次独立引用及只读视图。
+      * payload 底层内容仍与源包共享，源包及其他视图不得在投递后修改其字节。
+      *
+      * @param packet 调用期间有效且不被并发修改的上行 RTP 包
+      * @param extensionData 已按扩展类型转换的上行扩展，允许为空
+      * @return 独占的转发快照，由接收方调用 release 一次；创建失败时返回 null
+      */
+     private @Nullable RtpForwardingSnapshot createForwardingSnapshot(
+             RtpPacket packet, @Nullable List<ExtensionData> extensionData) {
+         ByteBuf retainedPayload = null;
+         boolean completed = false;
+         try {
+             RtpPacket snapshotPacket = new RtpPacket();
+             snapshotPacket.setVersion(packet.getVersion());
+             snapshotPacket.setPadding(packet.getPadding());
+             snapshotPacket.setMarker(packet.getMarker());
+             snapshotPacket.setPayloadType(packet.getPayloadType());
+             snapshotPacket.setSequenceNumber(packet.getSequenceNumber());
+             snapshotPacket.setTimestamp(packet.getTimestamp());
+             snapshotPacket.setSsrc(packet.getSsrc());
+             snapshotPacket.getCsrcList().addAll(packet.getCsrcList());
+             snapshotPacket.setCsrcCount((byte) snapshotPacket.getCsrcList().size());
+
+             // 原始扩展头的 ID 不跨会话复用，下行会根据独立的扩展数据重新编码
+             List<ExtensionData> copiedExtensions = new ArrayList<>();
+             if (extensionData != null) {
+                 for (ExtensionData extension : extensionData) {
+                     copiedExtensions.add(new ExtensionData(
+                             extension.type(), extension.length(), extension.data().clone()));
+                 }
+             }
+             List<ExtensionData> snapshotExtensions = List.copyOf(copiedExtensions);
+
+             // 最后取得 payload 引用，源入站包释放后转发消息仍持有有效数据
+             retainedPayload = packet.getPayload().retainedDuplicate();
+             snapshotPacket.setPayload(retainedPayload.asReadOnly());
+             RtpForwardingSnapshot snapshot = new RtpForwardingSnapshot(snapshotPacket, snapshotExtensions);
+             completed = true;
+             return snapshot;
+         } catch (RuntimeException e) {
+             log.warn("创建RTP转发快照失败，sessionId:{}, mid:{}",
+                     ownerSession.getSessionId(), mid, e);
+             return null;
+         } finally {
+             // 构造未完成时引用尚未交给消息，必须回收
+             if (!completed && retainedPayload != null) {
+                 retainedPayload.release();
+             }
+         }
+     }
+
+     /**
+      * 单个消费者独占的转发消息，不作为可并发修改的通用 RTP 包副本。
+      * 提交成功后由目标任务释放，提交失败由提交方释放，二者只能执行一次。
+      *
+      * @param packet 转发头字段和持有一次引用的只读 payload，不含原始扩展头
+      * @param extensionData 独立复制的扩展数据，仅供目标消费者读取
+      */
+     private record RtpForwardingSnapshot(RtpPacket packet, List<ExtensionData> extensionData) {
+
+         /**
+          * 释放消息持有的唯一 payload 引用；只允许调用一次，之后不得再访问消息数据。
+          */
+         private void release() {
+             packet.getPayload().release();
+         }
+     }
+
+     /**
+      * 为目标会话取得独占引用并异步转发；不消费调用方的引用和索引。
+      * @param packet 上游 RTP 包
+      * @param extensionData 上游类型化扩展
+      */
      @Override
      public void onRtpPacket(RtpPacket packet, List<ExtensionData> extensionData) {
+         if (closed.get() || ownerSession.isClosed()) return;
+         RtpForwardingSnapshot snapshot = createForwardingSnapshot(packet, extensionData);
+         if (snapshot == null) return;
+         boolean submitted = false;
+         try {
+             submitted = ownerSession.executePacketTask("转发RTP", () -> {
+                 if (!closed.get()) handleRtpPacket(snapshot.packet(), snapshot.extensionData());
+             }, snapshot::release);
+         } finally {
+             if (!submitted) snapshot.release();
+         }
+     }
+
+     /**
+      * 在目标会话执行器内改写、统计并同步编码，返回前发送端不再依赖 payload。
+      * @param packet 持有有效引用的 RTP 转发快照
+      * @param extensionData 独立扩展副本
+      */
+     private void handleRtpPacket(RtpPacket packet, List<ExtensionData> extensionData) {
          RtpPacket rtpPacket = new RtpPacket();
          rtpPacket.setVersion(packet.getVersion());
          rtpPacket.setPadding(packet.getPadding());
@@ -131,7 +251,7 @@
       * 根据扩展 URI 将上行元素 ID 映射为当前下行 SDP 中的 ID。
       * 未在上下行同时协商的扩展不会透传。
       *
-      * @param packet 上行结构化 RTP 包
+      * @param extensionDataList 上行类型化扩展
       * @return 使用下行 ID 的扩展元素
       */
      private List<ExtensionElement> mapHeaderExtensions(List<ExtensionData> extensionDataList) {
@@ -148,13 +268,53 @@
      }
 
 
+     /**
+      * 将源会话反馈入口绑定到目标会话。
+      * @param mediaStreamControl 源会话提供的异步控制入口
+      */
      @Override
      public void addMediaStreamControl(MediaStreamControl mediaStreamControl) {
-         this.mediaStreamControl = mediaStreamControl;
+         if (!ownerSession.executeMediaTask("绑定媒体反馈", () -> {
+             if (!closed.get()) this.mediaStreamControl = mediaStreamControl;
+         })) close();
      }
 
+     /**
+      * 保存源会话主动发布的时钟，SR 生成不再跨线程读取源统计。
+      * @param snapshot 不可变源时钟快照
+      */
+     @Override
+     public void onSenderClockSnapshot(SenderReportInfo.SenderClockSnapshot snapshot) {
+         ownerSession.executeMediaTask("更新源时钟", () -> {
+             if (!closed.get()) senderClockSnapshot = snapshot;
+         });
+     }
+
+     /** 停止接纳并在所属执行器中清理本地统计及会话映射。 */
+     @Override
+     public void close() {
+         if (!closed.compareAndSet(false, true) && !ownerSession.inMediaThread()) return;
+         Runnable cleanup = () -> {
+             outboundRtpStream.clear();
+             mediaStreamControl = null;
+             senderClockSnapshot = null;
+             if (ownerSession instanceof WebrtcSession session) session.removeConsumer(this);
+         };
+         if (ownerSession.inMediaThread()) cleanup.run();
+         else ownerSession.executeCleanupTask("关闭消费者", cleanup);
+     }
+
+     /** @return 是否已经停止接纳媒体数据 */
+     @Override
+     public boolean isClosed() { return closed.get() || ownerSession.isClosed(); }
+
+     /**
+      * 在目标会话处理反馈，源会话控制入口负责反向投递。
+      * @param rtcpPacket 已解析的反馈包
+      */
      @Override
      public void onRtcpPacket(RtcpPacket rtcpPacket) {
+         if (closed.get()) return;
          if (rtcpPacket instanceof PsFbRtcpPacket psFbRtcpPacket) {
              if (psFbRtcpPacket.getPayloadType() == RtcpPayloadType.PSFB.value
                      && psFbRtcpPacket.getFmt() == 1
@@ -165,18 +325,15 @@
 
      }
 
+     /** @return 基于本地统计和已接收源时钟生成的 SR/SDES；尚未就绪时为空 */
      @Override
      public RtcpPacket[] generatedRtcp() {
-         if (outboundRtpStream.isEmpty()) {
+         if (closed.get() || outboundRtpStream.isEmpty()) {
              return null;
          }
          Long mainSsrc = getMainSsrc();
          OutboundRtpStreamStats outboundRtpStreamStats = outboundRtpStream.get(mainSsrc);
-         Optional<SenderReportInfo.SenderClockSnapshot> latestSenderClockSnapshot = mediaStreamControl.getLatestSenderClockSnapshot();
-         if (latestSenderClockSnapshot.isEmpty()) {
-             return null;
-         }
-         SenderReportInfo.SenderClockSnapshot senderClockSnapshot = latestSenderClockSnapshot.get();
+         if (outboundRtpStreamStats == null || senderClockSnapshot == null) return null;
          SenderReportSnapshot senderReportSnapshot = outboundRtpStreamStats.generatedSenderReportSnapshot(senderClockSnapshot.ntp64(), senderClockSnapshot.rtpTimestamp());
          SenderReportRtcpPacket senderReportRtcpPacket = new SenderReportRtcpPacket();
          senderReportRtcpPacket.setVersion((byte) 2);

@@ -15,7 +15,10 @@
 
 
  import org.jspecify.annotations.Nullable;
+ import java.util.concurrent.CompletableFuture;
+ import java.util.concurrent.CompletionStage;
 
+ /** 创建媒体订阅接收端，支持跨会话异步创建。 */
  public interface MediaSinkFactory {
 
      //TODO 这里可以限制接受者的编解码 如果不支持可以返回null
@@ -29,4 +32,13 @@
       * @return 返回新的 {@code MediaSink} 实例，如果无法创建返回 {@code null}。
       */
      @Nullable MediaSink createMediaSink(MediaStream mediaStream);
+
+     /**
+      * 异步创建接收端，不允许调用方阻塞等待结果。
+      * @param mediaStream 已发布的媒体流
+      * @return 创建结果，无法创建时为空；异常以失败阶段返回
+      */
+     default CompletionStage<MediaSink> createMediaSinkAsync(MediaStream mediaStream) {
+         return CompletableFuture.completedFuture(createMediaSink(mediaStream));
+     }
  }

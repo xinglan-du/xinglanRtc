@@ -18,6 +18,8 @@
  import org.bouncycastle.tls.DTLSTransport;
 
  import java.io.IOException;
+ import java.util.concurrent.Executor;
+ import java.util.concurrent.RejectedExecutionException;
 
  /**
   * 表示一个 DTLS（Datagram Transport Layer Security）上下文，
@@ -33,7 +35,12 @@
 
      private final DatagramTransportImpl datagramTransport;
 
-     private DtlsState state = DtlsState.INIT;
+     /** 跨握手线程可见的状态；启动由所属 Session 串行触发。 */
+     private volatile DtlsState state = DtlsState.INIT;
+     /** 永久关闭门闩，关闭后不再发布握手成功。 */
+     private volatile boolean closed;
+     /** 服务管理的阻塞握手执行器，不使用媒体线程执行 accept。 */
+     private final Executor handshakeExecutor;
 
 
      private DTLSTransport dtlsTransport;
@@ -41,7 +48,16 @@
 
      private final DtlsShakeHandsCallback dtlsShakeHandsCallback;
 
-     public DtlsContext(DtlsEvent dtlsEvent, DTLSKeyMaterial keyMaterial, DtlsShakeHandsCallback dtlsShakeHandsCallback) {
+     /**
+      * 创建独立的 DTLS 协议状态。
+      * @param dtlsEvent 出站消息入口
+      * @param keyMaterial 证书材料
+      * @param dtlsShakeHandsCallback 握手结果入口
+      * @param handshakeExecutor 阻塞握手执行器
+      */
+     public DtlsContext(DtlsEvent dtlsEvent, DTLSKeyMaterial keyMaterial,
+                        DtlsShakeHandsCallback dtlsShakeHandsCallback, Executor handshakeExecutor) {
+         this.handshakeExecutor = handshakeExecutor;
          this.dtlsShakeHandsCallback = dtlsShakeHandsCallback;
          this.protocol = new DTLSServerProtocol();
          this.tlsServer = new TlsServer(keyMaterial, dtlsShakeHandsCallback);
@@ -50,37 +66,56 @@
 
      /**
       * 处理接收到的 DTLS 数据包，如果当前 DTLS 会话未启动，将尝试启动 DTLS 握手。
-      * 如果 DTLS 会话已关闭，则会抛出异常。
+      * 已关闭会话丢弃输入，阻塞握手只在服务提供的独立执行器中运行。
       *
       * @param msg 表示接收到的 DTLS 数据包，以字节数组形式传入
-      * @throws IOException 如果 DTLS 会话已经关闭或在处理数据时发生 I/O 错误
+      * @throws IOException 底层数据交互失败时抛出（保留接口约定）
       */
      public void processData(byte[] msg) throws IOException {
-         if (state == DtlsState.CLOSED) {
-             throw new IOException("DTLS会话已关闭");
+         if (closed) {
+             log.debug("忽略已关闭DTLS会话数据");
+             return;
          }
          datagramTransport.offerPacket(msg);
          // 如果还没握手，则尝试启动握手
          if (state == DtlsState.INIT) {
              state = DtlsState.HANDSHAKING;
-             new Thread(() -> {
-                 try {
-                     log.debug("开始 DTLS 握手");
-                     dtlsTransport = protocol.accept(tlsServer, datagramTransport);
-                     state = DtlsState.CONNECTED;
-                     log.debug("DTLS 握手完成");
-                 } catch (Exception e) {
-                     state = DtlsState.FAILED;
-                     log.error("握手失败", e);
+             try {
+                 handshakeExecutor.execute(() -> {
                      try {
-                         datagramTransport.close();
-                     } catch (IOException ioException) {
-                         log.warn("关闭 DatagramTransport 失败", ioException);
+                         log.debug("开始 DTLS 握手");
+                         dtlsTransport = protocol.accept(tlsServer, datagramTransport);
+                         if (closed) return;
+                         state = DtlsState.CONNECTED;
+                         log.debug("DTLS 握手完成");
+                     } catch (Exception e) {
+                         state = DtlsState.FAILED;
+                         log.error("握手失败", e);
+                         try {
+                             datagramTransport.close();
+                         } catch (IOException ioException) {
+                             log.warn("关闭 DatagramTransport 失败", ioException);
+                         }
+                     } finally {
+                         if (!closed) dtlsShakeHandsCallback.onConnected(state);
                      }
-                 } finally {
-                     dtlsShakeHandsCallback.onConnected(state);
-                 }
-             }, "dtls-accept-thread").start();
+                 });
+             } catch (RejectedExecutionException e) {
+                 log.warn("DTLS握手调度被拒绝", e);
+                 state = DtlsState.FAILED;
+                 close();
+             }
+         }
+     }
+
+     /** 关闭输入队列并唤醒握手等待，实际协议退出由握手线程完成。 */
+     public void close() {
+         closed = true;
+         state = DtlsState.CLOSED;
+         try {
+             datagramTransport.close();
+         } catch (IOException e) {
+             log.warn("关闭DTLS输入失败", e);
          }
      }
 

@@ -22,6 +22,7 @@
  import java.util.List;
 
 
+ /** 媒体服务启动和停止入口。 */
  @Slf4j
  public class MediaServer {
 
@@ -75,4 +76,9 @@
 //        Channel webrtcMediaChannel = webRtcNettyBootstrap.getChannel();
          return List.of(channels/*, webrtcMediaChannel*/);
      }
+     /** 在非媒体线程停止 WebRTC 服务并回收执行器和网络资源。 */
+     public void stopWebrtc() {
+         if (webrtcService != null) webrtcService.stop();
+     }
+
  }

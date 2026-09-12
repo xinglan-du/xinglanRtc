@@ -28,6 +28,7 @@
 
  //这里模型需要修改一下 不要用自己的线程 最好使用一个内部的线程池，这里暂时不改啦
  // 这里的收结构需要改一下  在收到数据后需要同步到一个队列中 队列需要在一个线程里面做接受，不要租塞接受线程
+ /** 使用 Java NIO 接收和发送 UDP 数据报，媒体协议处理由上层执行器负责。 */
  @Slf4j
  public class UdpChannel extends Channel implements Runnable {
 
@@ -131,9 +132,21 @@
          return Unpooled.buffer();
      }
 
+     /**
+      * 尝试发送完整 UDP 数据报，不修改或释放输入缓冲区。
+      * @param remoteAddress 目标地址
+      * @param byteBuf 调用期间有效的已编码数据
+      * @throws IOException 网络发送失败或非阻塞通道当前无法发送时抛出
+      */
      @Override
      public void send(InetSocketAddress remoteAddress, ByteBuf byteBuf) throws IOException {
-         this.channel.send(byteBuf.nioBuffer(), remoteAddress);
+         int expectedLength = byteBuf.readableBytes();
+         int sent = this.channel.send(byteBuf.nioBuffer(), remoteAddress);
+         if (sent != expectedLength) {
+             // UDP 过载时明确丢弃并上报失败，不能把返回 0 当作成功发送
+             log.warn("UDP未发送完整数据报，远端地址:{}, 期望长度:{}, 实际:{}", remoteAddress, expectedLength, sent);
+             throw new IOException("UDP datagram was not sent completely");
+         }
      }
 
 

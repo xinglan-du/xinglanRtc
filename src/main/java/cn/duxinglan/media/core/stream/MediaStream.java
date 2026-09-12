@@ -24,4 +24,14 @@
      void addSink(MediaSink sink);
 
      void removeSink(MediaSink sink);
+
+     /**
+      * 异步挂载接收端，不阻塞等待目标会话。
+      * @param sink 目标接收端
+      * @return 是否完成挂载
+      */
+     default java.util.concurrent.CompletionStage<Boolean> addSinkAsync(MediaSink sink) {
+         addSink(sink);
+         return java.util.concurrent.CompletableFuture.completedFuture(true);
+     }
  }

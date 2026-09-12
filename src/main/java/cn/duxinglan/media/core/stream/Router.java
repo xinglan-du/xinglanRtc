@@ -69,4 +69,10 @@
       *                  该实例用于接收和处理媒体数据，在取消订阅后将被移除。
       */
      void unSubscribe(String sessionId,MediaSink mediaSink);
+
+     /**
+      * 移除会话的全部发布和订阅关系。
+      * @param sessionId 离开的会话标识
+      */
+     void removeSession(String sessionId);
  }

@@ -73,10 +73,18 @@
          rtcpProcessor = new RtcpProcessor(session);
      }
 
+     /**
+      * 在所属会话内分流受保护媒体包，借用输入缓冲区。
+      * @param data 入站数据
+      */
      public void receiveProcess(InboundPacket data) {
          ByteBuf buf = data.getPacket();
-         //判断数据类型，进行解密
-         int pt = buf.getByte(1) & 0xFF;
+         if (buf.readableBytes() < 2) {
+             log.warn("受保护媒体报文过短，远端地址:{}", data.getChannelContext().getRemoteAddress());
+             return;
+         }
+         // 使用当前视图的有效起点，不假设 readerIndex 为零
+         int pt = buf.getUnsignedByte(buf.readerIndex() + 1);
          if (SrtpUtils.isSrtp(pt)) {
              receiveProcessRtpPacket(data);
          } else {
@@ -84,25 +92,45 @@
          }
      }
 
+     /**
+      * 同步编码并加密 RTP 数据包，不接管输入包及其 payload 的引用。
+      * 临时明文始终由本方法释放；成功返回的密文由调用方释放或移交发送队列。
+      * 编码、上下文获取或加密异常退出时，释放本方法已经分配的缓冲区。
+      *
+      * @param channelContext 用于分配明文和密文缓冲区的通道上下文
+      * @param rtpPacket 调用期间有效的 RTP 数据包
+      * @return 完整的 SRTP 密文；底层加密抛出已处理的密码学异常时返回 null
+      */
      public ByteBuf sendProcess(ChannelContext channelContext, RtpPacket rtpPacket) {
          ByteBuf decryptByteBuf = channelContext.allocateByteBuf();
-         rtpProcessor.sendProcess(rtpPacket, decryptByteBuf);
-         //这里要对rtp进行加密
-         long ssrc = rtpPacket.getSsrc();
-         SRtpContext srtpContext = srtpContextFactory.getServerSrtpContext(ssrc);
-
-         ByteBuf encryptBytebuf = channelContext.allocateByteBuf(decryptByteBuf.readableBytes() + srtpContext.getAuthTagLength());
-
+         ByteBuf encryptBytebuf = null;
+         boolean completed = false;
          try {
+             // 将编码和上下文获取纳入清理范围，避免加密前失败泄漏临时明文
+             rtpProcessor.sendProcess(rtpPacket, decryptByteBuf);
+             long ssrc = rtpPacket.getSsrc();
+             SRtpContext srtpContext = srtpContextFactory.getServerSrtpContext(ssrc);
+             encryptBytebuf = channelContext.allocateByteBuf(
+                     decryptByteBuf.readableBytes() + srtpContext.getAuthTagLength());
              srtpContext.encrypt(decryptByteBuf, encryptBytebuf);
+             // 仅在完整密文和认证标签生成后将输出引用交给调用方
+             completed = true;
+             return encryptBytebuf;
          } catch (InvalidAlgorithmParameterException | ShortBufferException | IllegalBlockSizeException |
                   BadPaddingException | InvalidKeyException e) {
-             log.error(e.getMessage(), e);
+             log.error("RTP加密失败，SSRC:{}, 序列号:{}",
+                     rtpPacket.getSsrc(), rtpPacket.getSequenceNumber(), e);
              return null;
+         } finally {
+             try {
+                 decryptByteBuf.release();
+             } finally {
+                 // 失败输出可能包含部分密文，不返回、不发送，并释放其引用
+                 if (!completed && encryptBytebuf != null) {
+                     encryptBytebuf.release();
+                 }
+             }
          }
-
-
-         return encryptBytebuf;
      }
 
      /**
@@ -111,10 +139,12 @@
       * 首先将 RTCP 组包中的各个 RTCP 包进行序列化并写入缓冲区，
       * 然后通过 SRTP（Secure RTP）加密上下文对数据进行加密处理，
       * 最终返回包含加密数据的缓冲区。
+      * 输入组包由调用方持有；临时明文始终由本方法释放。
+      * 成功返回的密文由调用方释放或移交发送队列；异常退出时释放已分配的输出。
       *
       * @param channelContext  用于分配缓冲区或传输数据的通道上下文，提供网络通信的基本功能。
       * @param rtcpGroupPacket 表示 RTCP 组包的对象，包含一个或多个 RTCP 包的集合。
-      * @return 包含加密数据的 {@code ByteBuf}，准备好用于发送的缓冲区。
+      * @return 完整的 SRTCP 密文；底层加密抛出已处理的密码学异常时返回 null
       */
      public ByteBuf sendProcess(ChannelContext channelContext, RtcpGroupPacket rtcpGroupPacket) {
          RtcpPacket[] rtcpPackets = rtcpGroupPacket.rtcpPackets();
@@ -124,23 +154,34 @@
          }
 
          ByteBuf decryptByteBuf = channelContext.allocateByteBuf(totalLength);
-         rtcpProcessor.sendProcess(rtcpPackets, decryptByteBuf);
-
-//         log.info("发送的rtcp包数据：{}", ByteBufUtil.hexDump(decryptByteBuf));
-
-         SRtcpContext sRtcpContext = srtpContextFactory.getServerSRtcpContext(SRtcpUtils.getSsrc(decryptByteBuf));
-
-
-         ByteBuf encryptByteBuf = channelContext.allocateByteBuf(decryptByteBuf.readableBytes() + SRtcpContext.S_RTCP_INDEX_LENGTH + sRtcpContext.getAuthTagLength());
+         ByteBuf encryptByteBuf = null;
+         boolean completed = false;
          try {
+             // 编码及上下文获取也可能失败，统一纳入临时缓冲区清理范围
+             rtcpProcessor.sendProcess(rtcpPackets, decryptByteBuf);
+             SRtcpContext sRtcpContext = srtpContextFactory.getServerSRtcpContext(
+                     SRtcpUtils.getSsrc(decryptByteBuf));
+             encryptByteBuf = channelContext.allocateByteBuf(decryptByteBuf.readableBytes()
+                     + SRtcpContext.S_RTCP_INDEX_LENGTH + sRtcpContext.getAuthTagLength());
              sRtcpContext.encrypt(decryptByteBuf, encryptByteBuf);
+             // 完整生成密文、包索引和认证标签后才移交输出引用
+             completed = true;
+             return encryptByteBuf;
          } catch (InvalidAlgorithmParameterException | ShortBufferException | IllegalBlockSizeException |
                   BadPaddingException | InvalidKeyException e) {
-             log.error(e.getMessage(), e);
+             log.error("RTCP加密失败，远端地址:{}, 子包数量:{}",
+                     channelContext.getRemoteAddress(), rtcpPackets.length, e);
+             return null;
+         } finally {
+             try {
+                 decryptByteBuf.release();
+             } finally {
+                 // 加密失败时输出可能不完整，释放后返回失败，禁止继续发送
+                 if (!completed && encryptByteBuf != null) {
+                     encryptByteBuf.release();
+                 }
+             }
          }
-
-
-         return encryptByteBuf;
      }
 
 
@@ -153,18 +194,29 @@
       */
      private void receiveProcessRtpPacket(@NonNull InboundPacket data) {
          ByteBuf packet = data.getPacket();
+         if (packet.readableBytes() < 12) {
+             log.warn("SRTP固定头长度不足，长度:{}", packet.readableBytes());
+             return;
+         }
          long ssrc = SrtpUtils.getRtpSsrc(packet);
          SRtpContext srtpContext = srtpContextFactory.getClientSrtpContext(ssrc);
-         //认证成功
+         if (packet.readableBytes() < 12 + srtpContext.getAuthTagLength()) {
+             log.warn("SRTP认证字段长度不足，SSRC:{}", ssrc);
+             return;
+         }
+         ByteBuf decrypt = null;
          try {
-             ByteBuf decrypt = srtpContext.decrypt(packet);
+             decrypt = srtpContext.decrypt(packet);
              if (decrypt == null) {
                  return;
              }
              rtpProcessor.receiveProcess(data, decrypt);
          } catch (InvalidAlgorithmParameterException | ShortBufferException | IllegalBlockSizeException |
                   BadPaddingException | InvalidKeyException e) {
-             log.error(e.getMessage(), e);
+             log.warn("SRTP解密失败，SSRC:{}", ssrc, e);
+         } finally {
+             // 消费者异步入口已 retain 所需 payload，源解密缓冲区可立即释放
+             if (decrypt != null) decrypt.release();
          }
 
 
@@ -181,19 +233,30 @@
       */
      private void receiveProcessRtcpPacket(InboundPacket data) {
          ByteBuf packet = data.getPacket();
+         if (packet.readableBytes() < SRtcpContext.S_RTCP_HEADER_LENGTH) {
+             log.warn("SRTCP固定头长度不足，长度:{}", packet.readableBytes());
+             return;
+         }
          long ssrc = SRtcpUtils.getSsrc(packet);
          SRtcpContext sRtcpContext = srtpContextFactory.getClientSrtcpContext(ssrc);
+         if (packet.readableBytes() < SRtcpContext.S_RTCP_HEADER_LENGTH
+                 + SRtcpContext.S_RTCP_INDEX_LENGTH + sRtcpContext.getAuthTagLength()) {
+             log.warn("SRTCP认证字段长度不足，SSRC:{}", ssrc);
+             return;
+         }
          if (sRtcpContext.contrastAuthTag(packet)) {
+             ByteBuf decrypt = null;
              try {
-                 ByteBuf decrypt = sRtcpContext.decrypt(packet);
+                 decrypt = sRtcpContext.decrypt(packet);
                  rtcpProcessor.process(decrypt);
              } catch (InvalidAlgorithmParameterException | ShortBufferException | IllegalBlockSizeException |
                       BadPaddingException | InvalidKeyException e) {
-                 log.error(e.getMessage(), e);
+                 log.warn("SRTCP解密失败，SSRC:{}", ssrc, e);
+             } finally {
+                 // RTCP 在当前调用内处理，跨会话只传递不依赖该缓冲区的快照和反馈
+                 if (decrypt != null) decrypt.release();
              }
-
          }
-
      }
 
 

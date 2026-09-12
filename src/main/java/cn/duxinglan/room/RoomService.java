@@ -18,16 +18,18 @@
  import cn.duxinglan.media.impl.DefaultRouter;
  import lombok.extern.slf4j.Slf4j;
 
- import java.util.ArrayList;
+ import java.util.concurrent.CopyOnWriteArrayList;
  import java.util.List;
 
 
+ /** 管理房间端点集合及共享媒体拓扑。 */
  @Slf4j
  public class RoomService {
 
      private static volatile RoomService instance;
 
-     private List<Endpoint> endpointList = new ArrayList<>();
+     /** 跨信令线程访问的端点集合。 */
+     private final List<Endpoint> endpointList = new CopyOnWriteArrayList<>();
 
      private final DefaultRouter defaultRouter;
 
@@ -53,8 +55,13 @@
          mediaSession.addRouter(defaultRouter);
      }
 
+     /**
+      * 移除端点及其全部拓扑绑定，实际会话清理由端点关闭负责。
+      * @param endpoint 已关闭端点
+      */
      public void removeEndpoint(Endpoint endpoint) {
-
+         endpointList.remove(endpoint);
+         defaultRouter.removeSession(endpoint.getMediaSession().getSessionId());
      }
 
 

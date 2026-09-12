@@ -16,8 +16,12 @@ import lombok.Data;
  * <p>
  * 详情请参阅项目根目录下的 LICENSE 文件。
  **/
+/** WebRTC 监听参数及固定媒体执行器线程数配置。 */
 @Data
 public class WebrtcConfig {
+
+    /** 媒体执行器线程数，正整数；默认使用可用 CPU 核数。 */
+    private int mediaThreadCount = Math.max(1, Runtime.getRuntime().availableProcessors());
 
     /**
      * 表示是否启用当前配置项的标志。

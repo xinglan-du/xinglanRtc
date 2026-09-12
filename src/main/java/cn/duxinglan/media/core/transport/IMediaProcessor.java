@@ -18,7 +18,6 @@ import org.jspecify.annotations.NonNull;
 
 public interface IMediaProcessor<T,R> {
 
-    void receiveProcess(@NonNull T data);
 
     ByteBuf sendProcess(@NonNull R data);
 }

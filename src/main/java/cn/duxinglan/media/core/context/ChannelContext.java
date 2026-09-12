@@ -50,6 +50,15 @@
       */
      void send(BasePacket packet);
 
+     /**
+      * 提交已编码的数据报，不修改输入缓冲区的索引。
+      * 返回 true 时接管调用方的一次引用，之后负责释放。
+      * 返回 false 时不接管引用，调用方必须自行释放。
+      *
+      * @param content 已完成编码及必要加密的数据报
+      * @return 是否成功移交给发送队列，不代表网络发送成功
+      */
+     boolean sendEncoded(ByteBuf content);
 
      /**
       * 分配指定长度的 ByteBuf 实例。

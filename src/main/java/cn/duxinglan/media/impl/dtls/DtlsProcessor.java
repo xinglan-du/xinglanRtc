@@ -22,7 +22,9 @@
  import org.jspecify.annotations.NonNull;
 
  import java.io.IOException;
+ import java.util.concurrent.Executor;
 
+ /** 将 DTLS 数据复制到握手队列，阻塞协议运行由独立执行器承载。 */
  @Slf4j
  public class DtlsProcessor implements DtlsContext.DtlsEvent {
 
@@ -31,7 +33,20 @@
      private volatile DtlsContext dtlsContext;
 
 
-     public DtlsProcessor() {
+     /** 独立于媒体执行器的阻塞握手执行器。 */
+     private final Executor handshakeExecutor;
+
+     /**
+      * 创建 DTLS 数据适配器。
+      * @param handshakeExecutor 服务管理的握手执行器
+      */
+     public DtlsProcessor(Executor handshakeExecutor) {
+         this.handshakeExecutor = handshakeExecutor;
+     }
+
+     /** 关闭握手输入并唤醒阻塞等待，不阻塞媒体线程。 */
+     public void close() {
+         if (dtlsContext != null) dtlsContext.close();
      }
 
 
@@ -51,9 +66,15 @@
          }
      }
 
+     /**
+      * 初始化 DTLS 握手上下文。
+      * @param transportContext 证书及会话上下文
+      * @param channelContext 远端通道
+      * @param dtlsShakeHandsCallback 异步握手结果入口
+      */
      public void setTransportContext(@NonNull TransportContext transportContext, @NonNull ChannelContext channelContext, DtlsContext.DtlsShakeHandsCallback dtlsShakeHandsCallback) {
          this.channelContext = channelContext;
-         this.dtlsContext = new DtlsContext(this, transportContext.getDtlsKeyMaterial(), dtlsShakeHandsCallback);
+         this.dtlsContext = new DtlsContext(this, transportContext.getDtlsKeyMaterial(), dtlsShakeHandsCallback, handshakeExecutor);
      }
 
      @Override

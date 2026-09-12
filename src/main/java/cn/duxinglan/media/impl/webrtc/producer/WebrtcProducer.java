@@ -15,6 +15,8 @@
 
 
  import cn.duxinglan.media.core.producer.Producer;
+ import cn.duxinglan.media.core.MediaSession;
+ import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.core.stream.MediaSink;
  import cn.duxinglan.media.impl.context.InboundMediaContext;
  import cn.duxinglan.media.impl.data.ExtensionData;
@@ -38,6 +40,9 @@
  import java.util.Optional;
  import java.util.concurrent.ConcurrentHashMap;
  import java.util.concurrent.CopyOnWriteArrayList;
+ import java.util.concurrent.CompletableFuture;
+ import java.util.concurrent.CompletionStage;
+ import java.util.concurrent.atomic.AtomicBoolean;
 
  /**
   * 接收上行 WebRTC 媒体包并将结构化 RTP 数据发布到媒体路由。
@@ -49,6 +54,14 @@
      private final List<MediaSink> sinks = new CopyOnWriteArrayList<>();
 
      private final ProducerEvent producerEvent;
+     /** 源会话，负责生产者统计、拓扑更新和反馈发送的串行调度。 */
+     private final MediaSession ownerSession;
+     /** 已发布的不可变源时钟，用于兼容只读快照查询，不暴露可变统计。 */
+     private volatile SenderReportInfo.SenderClockSnapshot latestClock;
+     /** PLI 合并门闩，避免反馈风暴挤占控制队列。 */
+     private final AtomicBoolean pliPending = new AtomicBoolean();
+     /** 生产者关闭状态，仅在所属执行器中读写。 */
+     private boolean closed;
 
      private final Map<Long, InboundRtpStreamStats> inboundRtpStreams = new ConcurrentHashMap<>();
 
@@ -59,10 +72,14 @@
      /**
       * 创建 WebRTC 上行生产者。
       *
+      * @param inboundMediaContext 上行媒体上下文
+      * @param inboundMediaLineContext 上行媒体行
       * @param producerEvent 生产者事件接收方
+      * @param ownerSession 生产者所属源会话
       */
      public WebrtcProducer(InboundMediaContext inboundMediaContext, InboundMediaContext.InboundMediaLineContext inboundMediaLineContext,
-                           ProducerEvent producerEvent) {
+                           ProducerEvent producerEvent, MediaSession ownerSession) {
+         this.ownerSession = ownerSession;
          this.inboundMediaContext = inboundMediaContext;
          this.inboundMediaLineContext = inboundMediaLineContext;
          this.producerEvent = producerEvent;
@@ -75,8 +92,13 @@
          return inboundMediaLineContext.getAllSsrc();
      }
 
+     /**
+      * 在源会话中更新统计并向各消费者投递独立消息。
+      * @param channelInRtpPacket 借用的入站 RTP 包
+      */
      @Override
      public void onRtpPacket(ChannelInRtpPacket channelInRtpPacket) {
+         if (closed) return;
          RtpPacket rtpPacket = channelInRtpPacket.getRtpPacket();
          InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(rtpPacket.getSsrc(), aLong -> new InboundRtpStreamStats(aLong, inboundMediaLineContext.getInfo().getRtpPayloads()));
          inboundRtpStreamStats.onRtpPacket(channelInRtpPacket);
@@ -90,7 +112,11 @@
          }
 
          for (MediaSink sink : sinks) {
-             sink.onRtpPacket(rtpPacket, extensionData);
+             try {
+                 sink.onRtpPacket(rtpPacket, extensionData);
+             } catch (Exception e) {
+                 log.warn("消费者投递失败，SSRC:{}", rtpPacket.getSsrc(), e);
+             }
          }
      }
 
@@ -114,15 +140,27 @@
 
      }
 
+     /**
+      * 在源会话接收 SR 并推送不可变时钟映射。
+      * @param rtcpPacket 已解析的 RTCP 包
+      */
      @Override
      public void onRtcpPacket(RtcpPacket rtcpPacket) {
+         if (closed) return;
          if (rtcpPacket instanceof SenderReportRtcpPacket senderReportRtcpPacket) {
              long ssrc = senderReportRtcpPacket.getSsrc();
              InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(ssrc, aLong -> new InboundRtpStreamStats(aLong, inboundMediaLineContext.getInfo().getRtpPayloads()));
              inboundRtpStreamStats.onSenderReport(senderReportRtcpPacket);
+             if (ssrc == getMainSsrc()) {
+                 inboundRtpStreamStats.getSenderReportInfo().getLatestSenderClockSnapshot().ifPresent(snapshot -> {
+                     latestClock = snapshot;
+                     for (MediaSink sink : sinks) sink.onSenderClockSnapshot(snapshot);
+                 });
+             }
          }
      }
 
+     /** @return 所属执行器内生成的 RR，主流尚无统计时为空 */
      @Override
      public RtcpPacket generatedRtcp() {
 
@@ -134,6 +172,7 @@
          InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.get(mainSsrc);
 
 
+         if (closed || inboundRtpStreamStats == null) return null;
          ReceiverReportSnapshot snapshot = inboundRtpStreamStats.generatedReceiverReport();
          ReceiverReportRtcpPacket receiverReportRtcpPacket = new ReceiverReportRtcpPacket();
          receiverReportRtcpPacket.setVersion((byte) 2);
@@ -159,18 +198,102 @@
      }
 
 
+     /**
+      * 在源会话挂载消费者，并同步已有时钟映射。
+      * @param sink 目标消费者
+      */
      @Override
      public void addSink(MediaSink sink) {
-         sink.addMediaStreamControl(this);
-         sinks.add(sink);
-
-
+         addSinkAsync(sink);
      }
 
+     /**
+      * 在源会话完成挂载后返回确认，过载拒绝时通知 Router 回收绑定。
+      * @param sink 目标消费者
+      * @return 是否已挂载
+      */
+     @Override
+     public CompletionStage<Boolean> addSinkAsync(MediaSink sink) {
+         CompletableFuture<Boolean> result = new CompletableFuture<>();
+         if (!ownerSession.executeMediaTask("挂载消费者", () -> {
+             try {
+                 if (closed || ownerSession.isClosed() || sink.isClosed()) {
+                     sink.close();
+                     result.complete(false);
+                     return;
+                 }
+                 if (!sinks.contains(sink)) {
+                     sink.addMediaStreamControl(this);
+                     if (sink.isClosed()) { result.complete(false); return; }
+                     if (latestClock != null) sink.onSenderClockSnapshot(latestClock);
+                     sinks.add(sink);
+                 }
+                 result.complete(true);
+             } catch (Exception e) {
+                 sink.close();
+                 log.warn("挂载消费者失败，sessionId:{}", ownerSession.getSessionId(), e);
+                 result.completeExceptionally(e);
+             }
+         })) {
+             sink.close();
+             result.complete(false);
+         }
+         return result;
+     }
+
+     /**
+      * 在源会话移除消费者。
+      * @param sink 已取消的消费者
+      */
      @Override
      public void removeSink(MediaSink sink) {
-         sinks.remove(sink);
+         ownerSession.executeCleanupTask("移除媒体接收端", () -> sinks.remove(sink));
      }
+
+     /** 关闭源流及全部下行接收端，仅由源会话执行器调用。 */
+     public void close() {
+         closed = true;
+         for (MediaSink sink : sinks) sink.close();
+         sinks.clear();
+         inboundRtpStreams.clear();
+         latestClock = null;
+     }
+
+     /** @return 当前调用是否位于源会话执行器 */
+     public boolean inOwnerThread() { return ownerSession.inMediaThread(); }
+
+     /** @return 源会话内创建的协商数据深拷贝，不向目标会话暴露源可变对象 */
+     public MediaLineInfo.Info copyInfo() {
+         return CacheModel.getObjectMapper().convertValue(inboundMediaLineContext.getInfo(), MediaLineInfo.Info.class);
+     }
+
+     /**
+      * 异步获取媒体描述，只复制协商元数据，不复制密钥或媒体负载。
+      * @return 可移交给目标会话的独立描述
+      */
+     public CompletionStage<MediaDescription> describeAsync() {
+         CompletableFuture<MediaDescription> result = new CompletableFuture<>();
+         if (!ownerSession.executeMediaTask("读取发布描述", () -> {
+             try {
+                 if (closed || ownerSession.isClosed()) {
+                     result.completeExceptionally(new IllegalStateException("源会话已关闭"));
+                     return;
+                 }
+                 result.complete(new MediaDescription(getMediaInfoType(), copyInfo()));
+             } catch (Exception e) {
+                 log.warn("复制发布描述失败，sessionId:{}", ownerSession.getSessionId(), e);
+                 result.completeExceptionally(e);
+             }
+         })) result.completeExceptionally(new IllegalStateException("源会话拒绝描述任务"));
+         return result;
+     }
+
+     /**
+      * 跨会话创建消费者所需的独占描述。
+      * @param type 媒体类型
+      * @param info 独立的协商数据副本，仅由接收方修改
+      */
+     public record MediaDescription(MediaInfoType type, MediaLineInfo.Info info) { }
 
      private RtpPacket rtcToMainPacket(RtpPacket rtpPacket) {
          int payloadType = rtpPacket.getPayloadType();
@@ -187,8 +310,21 @@
          return rtpPacket;
      }
 
+     /** 将跨会话 PLI 合并并投递回源会话。 */
      @Override
      public void onPLI() {
+         if (!pliPending.compareAndSet(false, true)) return;
+         if (!ownerSession.executeMediaTask("转发PLI", () -> {
+             try {
+                 if (!closed && !ownerSession.isClosed()) sendPli();
+             } finally {
+                 pliPending.set(false);
+             }
+         })) pliPending.set(false);
+     }
+
+     /** 在源会话中构造并同步发送 PLI。 */
+     private void sendPli() {
          PsFbRtcpPacket psFbRtcpPacket = new PsFbRtcpPacket();
          psFbRtcpPacket.setVersion((byte) 2);
          psFbRtcpPacket.setPadding((byte) 0);
@@ -200,16 +336,11 @@
          this.producerEvent.onRtcpPacket(new RtcpGroupPacket(psFbRtcpPacket));
      }
 
+     /** @return 已发布的不可变时钟快照，不访问源统计的可变状态 */
      @Override
      public Optional<SenderReportInfo.SenderClockSnapshot> getLatestSenderClockSnapshot() {
-         Long mainSsrc = getMainSsrc();
-         InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.get(mainSsrc);
-         if (inboundRtpStreamStats == null){
-             return Optional.empty();
-         }
-         return inboundRtpStreamStats.getSenderReportInfo().getLatestSenderClockSnapshot();
+         return Optional.ofNullable(latestClock);
      }
-
 
      private Long getMainSsrc() {
          return inboundMediaLineContext.getMainSsrc();

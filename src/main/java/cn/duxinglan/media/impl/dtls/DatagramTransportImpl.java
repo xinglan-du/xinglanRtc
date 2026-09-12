@@ -17,9 +17,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.bouncycastle.tls.DatagramTransport;
 
 import java.io.IOException;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.Arrays;
 
 
+/** 用有界队列连接会话入站数据和阻塞 DTLS 握手，关闭会唤醒等待线程。 */
 @Slf4j
 public class DatagramTransportImpl implements DatagramTransport {
 
@@ -28,7 +30,7 @@ public class DatagramTransportImpl implements DatagramTransport {
     /**
      * DTLS 数据缓冲队列（线程安全）
      */
-    private final ConcurrentLinkedQueue<byte[]> inboundQueue = new ConcurrentLinkedQueue<>();
+    private final ArrayBlockingQueue<byte[]> inboundQueue = new ArrayBlockingQueue<>(256);
 
     private final DtlsContext.DtlsEvent dtlsEvent;
 
@@ -45,14 +47,17 @@ public class DatagramTransportImpl implements DatagramTransport {
     }
 
     /**
-     * 提交收到的 DTLS 原始包（由上层 Netty handler 调用）
+     * 非阻塞接管独立 DTLS 输入，过载或关闭时丢弃。
+     * @param data 已从 UDP 缓冲区复制的握手数据
      */
     public void offerPacket(byte[] data) {
-        if (!closed && data != null && data.length > 0) {
-            inboundQueue.offer(data);
-            synchronized (receiveMonitor) {
-                receiveMonitor.notifyAll();
+        synchronized (receiveMonitor) {
+            if (closed || data == null || data.length == 0) return;
+            if (!inboundQueue.offer(data)) {
+                log.debug("DTLS输入队列已满");
+                return;
             }
+            receiveMonitor.notifyAll();
         }
     }
 
@@ -118,15 +123,16 @@ public class DatagramTransportImpl implements DatagramTransport {
         if (dtlsEvent == null) {
             throw new IOException("DatagramTransport 未初始化 Netty 上下文或远端地址");
         }
-        DtlsOutputPacket dtlsOutputPacket = new DtlsOutputPacket(buf, off, len);
+        // BC 可能在回调返回后复用数组，异步发送必须持有独立字节
+        DtlsOutputPacket dtlsOutputPacket = new DtlsOutputPacket(Arrays.copyOfRange(buf, off, off + len), 0, len);
         dtlsEvent.onMessage(dtlsOutputPacket);
     }
 
     @Override
     public void close() throws IOException {
-        closed = true;
-        inboundQueue.clear();
         synchronized (receiveMonitor) {
+            closed = true;
+            inboundQueue.clear();
             receiveMonitor.notifyAll();
         }
         log.info("DatagramTransport 已关闭");

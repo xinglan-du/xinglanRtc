@@ -16,6 +16,7 @@
 
  import cn.duxinglan.media.impl.data.ExtensionData;
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
+ import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
 
  import java.util.List;
 
@@ -43,4 +44,18 @@
       *                           该参数不能为 {@code null}，并应实现所需的控制逻辑。
       */
      void addMediaStreamControl(MediaStreamControl mediaStreamControl);
+
+     /**
+      * 接收源会话发布的不可变时钟快照，实现方负责投递到自身会话。
+      * @param snapshot 最新的源时钟映射
+      */
+     default void onSenderClockSnapshot(SenderReportInfo.SenderClockSnapshot snapshot) {
+     }
+
+     /** 停止接收数据并安排所属会话中的资源清理。 */
+     default void close() {
+     }
+
+     /** @return 接收端是否已拒绝新媒体 */
+     default boolean isClosed() { return false; }
  }
