@@ -237,6 +237,18 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         }
     }
 
+    @Override
+    public void onSendStunMessage(ChannelContext channelContext, StunMessage stunMessage) {
+        int totalLength = stunMessage.getTotalLength();
+        ByteBuf byteBuf = channelContext.allocateByteBuf(totalLength);
+        stunMessage.writeTo(byteBuf);
+        try {
+            this.udpChannel.send(channelContext.getRemoteAddress(), byteBuf);
+        } catch (IOException e) {
+            log.warn("发送 STUN 消息失败，远端地址:{}", channelContext.getRemoteAddress());
+        }
+    }
+
     /**
      * 移除已关闭会话的全部 ICE 和远端传输索引。
      *
@@ -278,8 +290,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
             });
             submitted = true;
         } catch (RejectedExecutionException e) {
-            log.warn("STUN队列已满或执行器已关闭，丢弃数据，远端地址:{}",
-                    channelContext.getRemoteAddress());
+            log.warn("STUN队列已满或执行器已关闭，丢弃数据，远端地址:{}", channelContext.getRemoteAddress());
         } finally {
             // 提交失败时没有任务接管引用，由当前线程回收
             if (!submitted) {
@@ -356,7 +367,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
             if (session != null) {
                 session.submitInboundPacket(new InboundPacket(context, arrivalTimeNs, packet));
             }
-        }finally {
+        } finally {
             packet.release();
         }
 
@@ -370,10 +381,6 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
      */
     private ByteBuf encodeControlPacket(OutboundPacket outboundPacket) {
         ChannelContext context = outboundPacket.channelContext();
-        BasePacket packet = outboundPacket.packet();
-        if (packet instanceof StunMessage stunMessage) {
-            return iceProcessor.sendProcess(context, stunMessage);
-        }
         WebrtcTransportSession session = webrtcNodeServerMap.get(context);
         if (session == null) {
             log.debug("传输已移除，丢弃控制报文，远端地址:{}", context.getRemoteAddress());

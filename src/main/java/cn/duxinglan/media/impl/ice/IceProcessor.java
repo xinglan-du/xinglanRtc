@@ -85,11 +85,12 @@
                      if (verifyData(message, password)) {
                          //这里要标志当前端口已经认证成功
                          StunMessage bindingSuccessMessage = StunMessage.createBindingSuccessMessage(password, message, channelContext.getRemoteAddress());
-                         channelContext.send(bindingSuccessMessage);
+
+                         iceProcessorEvent.onSendStunMessage(channelContext, bindingSuccessMessage);
+
                          PriorityAttribute priorityAttribute = (PriorityAttribute) message.getAttributes(AttributeType.PRIORITY);
                          UseCandidate useCandidate = (UseCandidate) message.getAttributes(AttributeType.USE_CANDIDATE);
                          if (useCandidate != null) {
-                             log.debug("当前通道被选择：{}", channelContext.getRemoteAddress());
                              iceProcessorEvent.onTransportContext(channelContext, transportContext);
                          }
                      }
@@ -101,12 +102,6 @@
      }
 
 
-     public ByteBuf sendProcess(ChannelContext channelContext, StunMessage stunMessage) {
-         int totalLength = stunMessage.getTotalLength();
-         ByteBuf byteBuf = channelContext.allocateByteBuf(totalLength);
-         stunMessage.writeTo(byteBuf);
-         return byteBuf;
-     }
 
 
      /**
@@ -185,6 +180,8 @@
          Optional<TransportContext> findByUfrag(String ufrag);
 
          void onTransportContext(ChannelContext channelContext, TransportContext transportContext);
+
+         void onSendStunMessage(ChannelContext channelContext, StunMessage stunMessage);
 
      }
  }

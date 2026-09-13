@@ -91,7 +91,7 @@
      /**
       * 容量严格等于配置值的阻塞队列，提交不等待空位，唯一发送线程阻塞取包。
       */
-     private final BlockingQueue<PendingDatagram> sendQueue;
+     private final BlockingQueue<EncodedDatagram> sendQueue;
 
      /**
       * 发送线程启动标志，在启动完成后发布给提交线程。
@@ -105,36 +105,8 @@
      /**
       * 仅用于唤醒 take 的停止标记，不持有缓冲区，必须按对象身份识别且不得发送或释放。
       */
-     private static final PendingDatagram STOP_SENDING = new PendingDatagram(null, null);
+     private static final EncodedDatagram STOP_SENDING = new EncodedDatagram(null, null);
 
-     /**
-      * 不透明的发送方生命周期标记；每个远端上下文持有独立实例。
-      * 已开始发送的数据不撤回，标记关闭后未发送的包由唯一消费者释放。
-      */
-     public static final class SendOwner {
-         /**
-          * 跨线程可见的关闭状态，只能从未关闭变为关闭。
-          */
-         private volatile boolean closed;
-
-         /**
-          * 查询发送方是否已经关闭。
-          *
-          * @return 是否已停止发送
-          */
-         public boolean isClosed() {
-             return closed;
-         }
-     }
-
-     /**
-      * 以不透明身份区分同一地址的不同时期发送方，传输层不访问其业务状态。
-      *
-      * @param owner    独立的发送方生命周期标记，仅停止标记为 null
-      * @param datagram 目标地址及队列接管的缓冲区，仅停止标记为 null
-      */
-     private record PendingDatagram(SendOwner owner, EncodedDatagram datagram) {
-     }
 
      /**
       * 创建尚未启动的 UDP 收发线程。
@@ -286,32 +258,17 @@
       * 并发接纳已编码数据，不修改索引或 retain；成功后消费者负责释放，失败由调用方释放。
       * 容量满时立即拒绝，不等待空位；关闭检查与入队串行，避免清理后迟到入队。
       *
-      * @param owner         独立发送方生命周期标记
       * @param remoteAddress 目标地址
       * @param content       调用方移交的一次已编码缓冲区引用
       * @return 是否接管引用，不表示网络发送成功
       */
-     public boolean sendEncoded(SendOwner owner, InetSocketAddress remoteAddress, ByteBuf content) {
+     public boolean sendEncoded(InetSocketAddress remoteAddress, ByteBuf content) {
          boolean offered;
          synchronized (sendLifecycleLock) {
-             // 只把关闭检查和非阻塞 offer 组成原子操作，消费者 take 不获取此锁
-             if (!encodedSendStarted || encodedSendClosed || owner.isClosed()) {
-                 return false;
-             }
-             offered = sendQueue.offer(new PendingDatagram(owner, new EncodedDatagram(remoteAddress, content)));
+             offered = sendQueue.offer(new EncodedDatagram(remoteAddress, content));
          }
          if (!offered) log.debug("UDP发送队列已满，拒绝入队，远端地址:{}", remoteAddress);
          return offered;
-     }
-
-     /**
-      * 标记发送方关闭，排队数据由消费者取出时释放，不等待清理完成。
-      * 已通过消费者关闭检查的在途包可能完成一次发送，同地址新身份不受影响。
-      *
-      * @param owner 要关闭的发送方身份
-      */
-     public void discardPending(SendOwner owner) {
-         owner.closed = true;
      }
 
      /**
@@ -321,18 +278,18 @@
      private void encodedOutRun() {
          try {
              while (true) {
-                 PendingDatagram pending = sendQueue.take();
-                 if (pending == STOP_SENDING) {
+                 EncodedDatagram encodedDatagram = sendQueue.take();
+                 if (encodedDatagram == STOP_SENDING) {
                      return;
                  }
                  try {
-                     if (!encodedSendClosed && !pending.owner().isClosed()) {
-                         send(pending.datagram().remoteAddress(), pending.datagram().content());
+                     if (!encodedSendClosed) {
+                         send(encodedDatagram.remoteAddress(), encodedDatagram.content());
                      }
                  } catch (Exception e) {
-                     log.warn("发送UDP数据报失败，远端地址:{}", pending.datagram().remoteAddress(), e);
+                     log.warn("发送UDP数据报失败，远端地址:{}", encodedDatagram.remoteAddress(), e);
                  } finally {
-                     releasePending(pending);
+                     releasePending(encodedDatagram);
                  }
              }
          } catch (InterruptedException e) {
@@ -350,7 +307,7 @@
       * 不通过 interrupt 唤醒，避免中断 DatagramChannel 导致共享收发通道关闭。
       */
      private void requestSendingClose() {
-         List<PendingDatagram> discarded = new ArrayList<>();
+         List<EncodedDatagram> discarded = new ArrayList<>();
          synchronized (sendLifecycleLock) {
              if (encodedSendClosed) {
                  return;
@@ -362,8 +319,8 @@
                  sendQueue.add(STOP_SENDING);
              }
          }
-         for (PendingDatagram pending : discarded) {
-             releasePending(pending);
+         for (EncodedDatagram encodedDatagram : discarded) {
+             releasePending(encodedDatagram);
          }
      }
 
@@ -371,8 +328,8 @@
       * 发送线程退出时清理队列残留；阻塞队列原子取出元素，不会重复释放关闭方取出的数据。
       */
      private void finishSending() {
-         PendingDatagram pending;
-         while ((pending = sendQueue.poll()) != null) releasePending(pending);
+         EncodedDatagram encodedDatagram;
+         while ((encodedDatagram = sendQueue.poll()) != null) releasePending(encodedDatagram);
      }
 
      /**
@@ -380,12 +337,12 @@
       *
       * @param pending 当前调用方独占的队列元素
       */
-     private void releasePending(PendingDatagram pending) {
-         if (pending == STOP_SENDING) return;
+     private void releasePending(EncodedDatagram encodedDatagram) {
+         if (encodedDatagram == STOP_SENDING) return;
          try {
-             pending.datagram().content().release();
+             encodedDatagram.content().release();
          } catch (RuntimeException e) {
-             log.warn("释放UDP发送引用失败，远端地址:{}", pending.datagram().remoteAddress(), e);
+             log.warn("释放UDP发送引用失败，远端地址:{}", encodedDatagram.remoteAddress(), e);
          }
      }
 

@@ -43,10 +43,7 @@
       */
      private final Function<OutboundPacket, ByteBuf> controlEncoder;
 
-     /**
-      * 当前远端独有的发送生命周期标记，不与同地址的新实例共享。
-      */
-     private final UdpChannel.SendOwner sendOwner = new UdpChannel.SendOwner();
+
 
      /**
       * 创建稳定的远端上下文。
@@ -79,9 +76,7 @@
       */
      @Override
      public void send(BasePacket packet) {
-         if (sendOwner.isClosed()) {
-             return;
-         }
+
          ByteBuf encoded = null;
          boolean submitted = false;
          try {
@@ -103,18 +98,14 @@
       */
      @Override
      public boolean sendEncoded(ByteBuf content) {
-         if (sendOwner.isClosed()) {
-             log.debug("远端已关闭，拒绝发送，远端地址:{}", remoteAddress);
-             return false;
-         }
-         return channel.sendEncoded(sendOwner, remoteAddress, content);
+
+         return channel.sendEncoded(remoteAddress, content);
      }
 
      /**
       * 标记此身份关闭，消费者异步释放积压包；不关闭共享通道，不影响同地址的新上下文。
       */
      public void close() {
-         channel.discardPending(sendOwner);
      }
 
      /**
