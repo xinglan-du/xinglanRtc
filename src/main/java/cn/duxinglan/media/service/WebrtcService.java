@@ -336,14 +336,11 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         websocketSignalingBootstrap.stop();
     }
 
-    /**
-     * 从地址索引中移除指定身份，并关闭其发送能力，保留同地址后来创建的身份。
-     *
-     * @param context 已关闭传输的远端上下文
-     */
-    private void removeChannelContext(ChannelContext context) {
-        channelContextMap.remove(context.getRemoteAddress(), context);
-        if (context instanceof UdpChannelContext udpContext) udpContext.close();
+    private void removeChannelContext(@NonNull ChannelContext context) {
+        UdpChannelContext remove = channelContextMap.remove(context.getRemoteAddress());
+        if (remove != null) {
+            remove.close();
+        }
     }
 
     /**
