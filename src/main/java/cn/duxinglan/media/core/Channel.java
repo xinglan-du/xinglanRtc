@@ -16,8 +16,6 @@
 
  import cn.duxinglan.media.transport.udp.ChannelListener;
  import io.netty.buffer.ByteBuf;
- import lombok.Getter;
- import lombok.Setter;
  import lombok.extern.slf4j.Slf4j;
 
  import java.io.IOException;
@@ -36,10 +34,11 @@
  public abstract class Channel {
 
 
-     @Setter
-     @Getter
-     private ChannelListener channelListener;
+     private final ChannelListener channelListener;
 
+     public Channel(ChannelListener channelListener) {
+         this.channelListener = channelListener;
+     }
 
      public abstract ByteBuf allocateByteBuf(int length);
 
@@ -48,8 +47,11 @@
      public abstract void send(InetSocketAddress socketAddress, ByteBuf byteBuf) throws IOException;
 
 
-     public void submit(InetSocketAddress socketAddress, ByteBuf packet) {
-         channelListener.receive(socketAddress, packet);
+     public void onReceive(InetSocketAddress remote, ByteBuf buf) {
+         try {
+             channelListener.onReceive(remote, buf);
+         } catch (Exception e) {
+             log.warn("UDP接收监听器失败，远端地址:{}", remote, e);
+         }
      }
-
  }

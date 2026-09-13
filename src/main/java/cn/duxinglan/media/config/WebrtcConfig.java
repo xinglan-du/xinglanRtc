@@ -24,16 +24,16 @@ import lombok.Data;
 public class WebrtcConfig {
 
     /**
-     * 媒体执行器线程数，正整数；默认使用可用 CPU 核数。
-     */
-    private int mediaThreadCount = Math.max(1, Runtime.getRuntime().availableProcessors());
-
-    /**
      * 表示是否启用当前配置项的标志。
      * 若为 true，则启用；若为 false，则禁用。
      */
     private boolean enable;
 
+    /**
+     * 媒体执行器线程数，正整数；默认使用可用 CPU 核数。
+     */
+    private int mediaThreadCount = Math.max(1, Runtime.getRuntime().availableProcessors());
+    
     /**
      * 信令服务监听的端口号。
      * 用于WebRTC信令传输。

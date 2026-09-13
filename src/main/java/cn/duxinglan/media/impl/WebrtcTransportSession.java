@@ -34,7 +34,7 @@
  import javax.crypto.NoSuchPaddingException;
  import java.net.InetSocketAddress;
  import java.security.NoSuchAlgorithmException;
- import java.util.concurrent.Executor;
+ import java.util.concurrent.Executors;
 
  /**
   * 管理 WebRTC 传输的 DTLS 握手衔接及 SRTP/SRTCP 收发处理。
@@ -62,12 +62,11 @@
       * @param transportContext 已认证的会话上下文
       * @param handshakeExecutor 阻塞握手执行器
       */
-     public WebrtcTransportSession(ChannelContext channelContext, TransportContext transportContext,
-                                   Executor handshakeExecutor) {
+     public WebrtcTransportSession(ChannelContext channelContext, TransportContext transportContext) {
          log.info("创建WebrtcTransportSession对象，远端地址为：{}", channelContext.getRemoteAddress());
          this.channelContext = channelContext;
          this.transportContext = transportContext;
-         this.dtlsProcessor = new DtlsProcessor(handshakeExecutor);
+         this.dtlsProcessor = new DtlsProcessor(Executors.newVirtualThreadPerTaskExecutor());
          this.transportContext.getSession().addChannelContext(channelContext);
          dtlsProcessor.setTransportContext(transportContext, channelContext, this);
 

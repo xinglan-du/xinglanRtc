@@ -32,7 +32,7 @@
 
      private WebsocketSignalingBootstrap websocketSignalingBootstrap;
 
-     private WebrtcService webrtcService;
+     private volatile WebrtcService webrtcService;
 
      public static MediaServer getInstance(WebrtcConfig webrtcConfig) {
          if (instance == null) {

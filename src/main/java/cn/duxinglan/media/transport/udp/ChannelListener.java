@@ -32,5 +32,5 @@
       * @param socketAddress 远端地址
       * @param packet 调用方移交的一次引用
       */
-     void receive(InetSocketAddress socketAddress, ByteBuf packet);
+     void onReceive(InetSocketAddress socketAddress, ByteBuf packet);
  }

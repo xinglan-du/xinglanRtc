@@ -65,7 +65,7 @@
 
      /**
       * 处理接收的 STUN 消息数据包的逻辑。
-      *
+      * <p>
       * 该方法的主要功能包括解码收到的数据包、验证消息的完整性以及根据特定的 STUN 属性更新通道状态。
       * 如果接收到正确的绑定请求消息，本方法会发送一个绑定响应消息，并根据消息的 USE-CANDIDATE 属性
       * 决定是否将当前通道标记为被选中。
@@ -92,12 +92,8 @@
                              log.debug("当前通道被选择：{}", channelContext.getRemoteAddress());
                              iceProcessorEvent.onTransportContext(channelContext, transportContext);
                          }
-
-
                      }
                  });
-
-
              } catch (Exception e) {
                  log.error(e.getMessage(), e);
              }
@@ -162,18 +158,18 @@
      }
 
      /**
-     * 根据固定头和 Magic Cookie 判断缓冲区是否包含 STUN 消息。
-     * 该方法使用随机访问读取，不会改变缓冲区的读索引。
-     *
-     * @param packet 待判断的数据包
-     * @return 如果数据包满足 STUN 消息的基本格式，则返回 true；否则返回 false
-     */
-    public boolean isStunMessage(ByteBuf packet) {
-        int readerIndex = packet.readerIndex();
-        return packet.readableBytes() >= StunMessage.STUN_DATA_HEADER_LENGTH
-                && (packet.getUnsignedByte(readerIndex) & 0xC0) == 0
-                && packet.getInt(readerIndex + 4) == StunMessage.STUN_COOKIE;
-    }
+      * 根据固定头和 Magic Cookie 判断缓冲区是否包含 STUN 消息。
+      * 该方法使用随机访问读取，不会改变缓冲区的读索引。
+      *
+      * @param packet 待判断的数据包
+      * @return 如果数据包满足 STUN 消息的基本格式，则返回 true；否则返回 false
+      */
+     public boolean isStunMessage(ByteBuf packet) {
+         int readerIndex = packet.readerIndex();
+         return packet.readableBytes() >= StunMessage.STUN_DATA_HEADER_LENGTH
+                 && (packet.getUnsignedByte(readerIndex) & 0xC0) == 0
+                 && packet.getInt(readerIndex + 4) == StunMessage.STUN_COOKIE;
+     }
 
      /**
       * IceProcessorEvent 接口定义了与 ICE（交互式连接建立）通信相关的事件处理方法。
