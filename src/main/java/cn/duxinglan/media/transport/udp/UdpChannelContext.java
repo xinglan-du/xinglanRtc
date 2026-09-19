@@ -13,10 +13,12 @@
   */
  package cn.duxinglan.media.transport.udp;
 
+ import cn.duxinglan.media.core.Channel;
  import cn.duxinglan.media.core.context.ChannelContext;
  import io.netty.buffer.ByteBuf;
  import lombok.extern.slf4j.Slf4j;
 
+ import java.io.IOException;
  import java.net.InetSocketAddress;
  import java.util.function.Function;
 
@@ -31,7 +33,7 @@
      /**
       * 共享的底层 UDP 通道，负责队列及网络发送。
       */
-     private final UdpChannel channel;
+     private final Channel channel;
 
      /**
       * 此身份对应的远端地址。
@@ -44,7 +46,6 @@
      private final Function<OutboundPacket, ByteBuf> controlEncoder;
 
 
-
      /**
       * 创建稳定的远端上下文。
       *
@@ -52,7 +53,7 @@
       * @param remoteAddress  远端地址
       * @param controlEncoder 同步控制编码函数，返回的独立引用归调用方
       */
-     public UdpChannelContext(UdpChannel channel, InetSocketAddress remoteAddress,
+     public UdpChannelContext(Channel channel, InetSocketAddress remoteAddress,
                               Function<OutboundPacket, ByteBuf> controlEncoder) {
          this.channel = channel;
          this.remoteAddress = remoteAddress;
@@ -99,7 +100,13 @@
      @Override
      public boolean sendEncoded(ByteBuf content) {
 
-         return channel.sendEncoded(remoteAddress, content);
+         try {
+             channel.send(remoteAddress, content);
+             return true;
+         } catch (IOException e) {
+             log.warn("UDP发送失败，远端地址:{}", remoteAddress, e);
+             return false;
+         }
      }
 
      /**

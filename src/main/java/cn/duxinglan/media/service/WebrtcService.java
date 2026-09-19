@@ -59,7 +59,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
 
     private final WebsocketSignalingBootstrap websocketSignalingBootstrap;
 
-    private final UdpChannel udpChannel;
+    private final cn.duxinglan.media.core.Channel udpChannel;
 
     private final SignalServer signalServer = SignalServer.getInstance();
 
@@ -302,8 +302,11 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     public void stop() {
         //先停止接受端点创建
         EndpointFactory.getInstance().unregisterEndpointCreator(ProtocolType.WEBRTC);
-        //停止媒体数据接受
-        udpChannel.stopReceiving();
+        try {
+            udpChannel.stop();
+        } catch (IOException e) {
+            log.error("停止UDP通道失败", e);
+        }
         //默认优先关接受端口，关闭的时候不会出现新数据
         channelContextMap.values().forEach(UdpChannelContext::close);
         channelContextMap.clear();
@@ -326,10 +329,6 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
             log.warn("媒体执行器未在期限内关闭");
         }
 
-
-        udpChannel.closeSending();
-
-        udpChannel.stop();
         websocketSignalingBootstrap.stop();
     }
 

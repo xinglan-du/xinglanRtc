@@ -44,6 +44,11 @@
 
      public abstract ByteBuf allocateByteBuf();
 
+
+     public abstract void start() throws IOException;
+
+     public abstract void stop() throws IOException;
+
      public abstract void send(InetSocketAddress socketAddress, ByteBuf byteBuf) throws IOException;
 
 

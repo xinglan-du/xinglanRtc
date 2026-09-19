@@ -17,6 +17,7 @@
  import io.netty.buffer.ByteBuf;
  import io.netty.buffer.Unpooled;
  import lombok.extern.slf4j.Slf4j;
+ import org.jspecify.annotations.NonNull;
 
  import java.io.IOException;
  import java.net.InetSocketAddress;
@@ -24,11 +25,13 @@
  import java.nio.channels.DatagramChannel;
  import java.nio.channels.SelectionKey;
  import java.nio.channels.Selector;
+ import java.util.ArrayList;
  import java.util.Iterator;
+ import java.util.List;
  import java.util.concurrent.ArrayBlockingQueue;
  import java.util.concurrent.BlockingQueue;
- import java.util.ArrayList;
- import java.util.List;
+ import java.util.concurrent.TimeUnit;
+ import java.util.concurrent.atomic.AtomicBoolean;
 
  /**
   * 使用 Java NIO 管理 UDP 收发资源，一个接收线程和一个发送线程分别处理网络 I/O。
@@ -93,19 +96,10 @@
       */
      private final BlockingQueue<EncodedDatagram> sendQueue;
 
-     /**
-      * 发送线程启动标志，在启动完成后发布给提交线程。
-      */
-     private volatile boolean encodedSendStarted;
-     /**
-      * 全局关闭标记，由生命周期锁保护写入，发送线程在取包后读取。
-      */
-     private volatile boolean encodedSendClosed;
 
-     /**
-      * 仅用于唤醒 take 的停止标记，不持有缓冲区，必须按对象身份识别且不得发送或释放。
-      */
-     private static final EncodedDatagram STOP_SENDING = new EncodedDatagram(null, null);
+     private final AtomicBoolean sendRunning = new AtomicBoolean(false);
+
+     private final AtomicBoolean receiveRunning = new AtomicBoolean(false);
 
 
      /**
@@ -136,12 +130,11 @@
       */
      public synchronized void start() throws IOException {
          if (closed) {
-             log.warn("UDP已关闭，拒绝重新启动，端口:{}", port);
-             return;
+             throw new RuntimeException("UDP已关闭，拒绝重新启动，端口:" + port);
          }
          if (started) {
              if (!running) {
-                 log.warn("UDP接收已停止，拒绝重新启动，端口:{}", port);
+                 throw new IOException("UDP接收已停止，拒绝重新启动，端口:" + port);
              }
              return;
          }
@@ -153,15 +146,12 @@
              selector = Selector.open();
              channel.register(selector, SelectionKey.OP_READ);
              synchronized (sendLifecycleLock) {
-                 if (encodedSendClosed) {
-                     log.warn("UDP发送已关闭，不能启动，端口:{}", port);
-                     throw new IOException("UDP sending is already closed");
-                 }
                  sendThread.start();
-                 encodedSendStarted = true;
              }
              // 发送资源就绪后才允许接收线程向业务层投递
              running = true;
+             sendRunning.set(true);
+             receiveRunning.set(true);
              receiveThread.start();
          } catch (IOException | RuntimeException e) {
              log.error("启动UDP收发失败，端口:{}", port, e);
@@ -254,22 +244,33 @@
          onReceive(remote, buf);
      }
 
+
      /**
-      * 并发接纳已编码数据，不修改索引或 retain；成功后消费者负责释放，失败由调用方释放。
-      * 容量满时立即拒绝，不等待空位；关闭检查与入队串行，避免清理后迟到入队。
+      * 尝试发送完整 UDP 数据报，不修改或释放输入缓冲区。
       *
       * @param remoteAddress 目标地址
-      * @param content       调用方移交的一次已编码缓冲区引用
-      * @return 是否接管引用，不表示网络发送成功
+      * @param byteBuf       调用期间有效的已编码数据
+      * @throws IOException 网络发送失败或非阻塞通道当前无法发送时抛出
       */
-     public boolean sendEncoded(InetSocketAddress remoteAddress, ByteBuf content) {
+     @Override
+     public void send(InetSocketAddress remoteAddress, ByteBuf byteBuf) throws IOException {
          boolean offered;
-         synchronized (sendLifecycleLock) {
-             offered = sendQueue.offer(new EncodedDatagram(remoteAddress, content));
+         offered = sendQueue.offer(new EncodedDatagram(remoteAddress, byteBuf));
+         if (!offered) {
+             log.debug("UDP发送队列已满，拒绝入队，远端地址:{}", remoteAddress);
          }
-         if (!offered) log.debug("UDP发送队列已满，拒绝入队，远端地址:{}", remoteAddress);
-         return offered;
      }
+
+     private void sendData(InetSocketAddress remoteAddress, ByteBuf byteBuf) throws IOException {
+         int expectedLength = byteBuf.readableBytes();
+         int sent = this.channel.send(byteBuf.nioBuffer(), remoteAddress);
+         if (sent != expectedLength) {
+             // UDP 过载时明确丢弃并上报失败，不能把返回 0 当作成功发送
+             log.warn("UDP未发送完整数据报，远端地址:{}, 期望长度:{}, 实际:{}", remoteAddress, expectedLength, sent);
+             throw new IOException("UDP datagram was not sent completely");
+         }
+     }
+
 
      /**
       * 使用 take 阻塞等待数据，收到停止标记退出；网络发送和释放不持有生命周期锁。
@@ -277,14 +278,15 @@
       */
      private void encodedOutRun() {
          try {
-             while (true) {
-                 EncodedDatagram encodedDatagram = sendQueue.take();
-                 if (encodedDatagram == STOP_SENDING) {
-                     return;
+             while (sendRunning.get()) {
+                 EncodedDatagram encodedDatagram = sendQueue.poll(100, TimeUnit.MILLISECONDS);
+                 if (encodedDatagram == null) {
+                     continue;
                  }
+
                  try {
-                     if (!encodedSendClosed) {
-                         send(encodedDatagram.remoteAddress(), encodedDatagram.content());
+                     if (sendRunning.get()) {
+                         sendData(encodedDatagram.remoteAddress(), encodedDatagram.content());
                      }
                  } catch (Exception e) {
                      log.warn("发送UDP数据报失败，远端地址:{}", encodedDatagram.remoteAddress(), e);
@@ -309,15 +311,12 @@
      private void requestSendingClose() {
          List<EncodedDatagram> discarded = new ArrayList<>();
          synchronized (sendLifecycleLock) {
-             if (encodedSendClosed) {
+             if (sendRunning.get()) {
                  return;
              }
-             encodedSendClosed = true;
+             sendRunning.set(false);
              // 提交方也持有此锁，排空后至少留出一个位置，关闭后不再有数据入队
              sendQueue.drainTo(discarded);
-             if (encodedSendStarted) {
-                 sendQueue.add(STOP_SENDING);
-             }
          }
          for (EncodedDatagram encodedDatagram : discarded) {
              releasePending(encodedDatagram);
@@ -329,16 +328,15 @@
       */
      private void finishSending() {
          EncodedDatagram encodedDatagram;
-         while ((encodedDatagram = sendQueue.poll()) != null) releasePending(encodedDatagram);
+         while ((encodedDatagram = sendQueue.poll()) != null) {
+             releasePending(encodedDatagram);
+         }
      }
 
      /**
       * 释放已从队列移交的单次引用；停止标记没有缓冲区，直接跳过。
-      *
-      * @param pending 当前调用方独占的队列元素
       */
-     private void releasePending(EncodedDatagram encodedDatagram) {
-         if (encodedDatagram == STOP_SENDING) return;
+     private void releasePending(@NonNull EncodedDatagram encodedDatagram) {
          try {
              encodedDatagram.content().release();
          } catch (RuntimeException e) {
@@ -383,24 +381,6 @@
      @Override
      public ByteBuf allocateByteBuf() {
          return Unpooled.buffer();
-     }
-
-     /**
-      * 尝试发送完整 UDP 数据报，不修改或释放输入缓冲区。
-      *
-      * @param remoteAddress 目标地址
-      * @param byteBuf       调用期间有效的已编码数据
-      * @throws IOException 网络发送失败或非阻塞通道当前无法发送时抛出
-      */
-     @Override
-     public void send(InetSocketAddress remoteAddress, ByteBuf byteBuf) throws IOException {
-         int expectedLength = byteBuf.readableBytes();
-         int sent = this.channel.send(byteBuf.nioBuffer(), remoteAddress);
-         if (sent != expectedLength) {
-             // UDP 过载时明确丢弃并上报失败，不能把返回 0 当作成功发送
-             log.warn("UDP未发送完整数据报，远端地址:{}, 期望长度:{}, 实际:{}", remoteAddress, expectedLength, sent);
-             throw new IOException("UDP datagram was not sent completely");
-         }
      }
 
 
