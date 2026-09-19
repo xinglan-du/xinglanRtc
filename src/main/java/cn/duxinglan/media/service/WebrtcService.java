@@ -73,12 +73,6 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
      */
     private final Map<ChannelHandlerContext, WsSignalingConnection> wsSignalingConnectionMap = new ConcurrentHashMap<>();
 
-
-    /**
-     * 单线程串行处理 STUN，队列满或关闭时显式拒绝，禁止在 UDP 收包线程执行。
-     */
-    private final EventExecutor stunExecutor;
-
     /**
      * 本服务创建的端点，供关闭时回收。
      */
@@ -86,9 +80,6 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
 
 
     private final Map<ChannelContext, WebrtcTransportSession> webrtcNodeServerMap = new ConcurrentHashMap<>();
-
-
-    private final Map<String, TransportContext> iceContextMap = new ConcurrentHashMap<>();
 
 
     /**
@@ -99,11 +90,17 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
 
     private final IceProcessor iceProcessor = new IceProcessor(this);
 
+    private final Map<String, TransportContext> iceContextMap = new ConcurrentHashMap<>();
+
     /**
      * 服务内所有 WebRTC 会话共享的媒体执行器组。
      */
     private final DefaultEventExecutorGroup executorGroup;
 
+    /**
+     * 单线程串行处理 STUN，队列满或关闭时显式拒绝，禁止在 UDP 收包线程执行。
+     */
+    private final EventExecutor stunExecutor;
 
     /**
      * 创建服务及共享执行器。
