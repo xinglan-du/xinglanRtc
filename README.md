@@ -52,3 +52,24 @@
 Any violation of this notice or the LICENSE terms
 constitutes infringement. The copyright holder reserves
 all rights to pursue legal remedies.
+
+## 项目目标
+
+将 XinglanRtc 做成一个支持多协议的多人通话软件，让浏览器端的 WebRTC 用户和 IP 电话用户能够加入同一场通话。服务端负责会话管理和媒体转发，以 RTP 承载媒体，以 RTCP 传递收发统计和反馈，并逐步实现 WebRTC 与基于 SIP 的 IP 电话互通。
+
+### 近期目标
+
+1. **先改造 `App` 的 ICE candidate 配置。** 把写死在 `App` 中的 candidate 地址改为可通过启动配置指定，使服务能在本机和局域网环境中使用对应的媒体地址。
+2. 用现有 Demo 验证单机 WebRTC 转发。先让一个浏览器发布视频、另一个浏览器订阅，再加入音频和第三个浏览器，验证晚加入、退出重连以及会话和媒体资源回收。
+3. 对齐上下行 SDP 协商与 RTP 转发，确认 Payload Type 和头扩展按接收端协商结果映射，校验 RTCP 报告和关键帧请求链路。
+
+### 中期目标
+
+- 完善多人房间模型，支持房间隔离、明确的发布与订阅，以及成员进出和媒体流的生命周期管理。
+- 完善 WebRTC 的 RTCP 反馈与弱网处理，逐步支持丢包反馈、重传和拥塞控制。
+- 接入 SIP 信令和 RTP/RTCP 媒体路径，先验证 IP 电话与浏览器之间的双向语音通话。
+
+### 未来目标
+
+- 支持 WebRTC 和 SIP 终端混合加入同一场多人通话，浏览器可收发音视频，IP 电话可参与语音通话。
+- 根据各终端协商的媒体能力处理转发、混音和必要的转码，并支持后续接入其他通话协议。
