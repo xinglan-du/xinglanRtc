@@ -16,7 +16,7 @@
  import cn.duxinglan.media.core.signaling.ISignalingChannelEvent;
  import cn.duxinglan.media.core.signaling.SignalMessage;
  import cn.duxinglan.media.module.CacheModel;
- import com.fasterxml.jackson.databind.ObjectMapper;
+ import tools.jackson.databind.json.JsonMapper;
  import io.netty.channel.ChannelHandlerContext;
  import io.netty.channel.SimpleChannelInboundHandler;
  import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
@@ -35,7 +35,8 @@
   */
  public class WebrtcNodeHandle extends SimpleChannelInboundHandler<WebSocketFrame> {
 
-     private final ObjectMapper objectMapper = CacheModel.getObjectMapper();
+     /** 用于处理 WebRTC 信令 JSON 的共享映射器。 */
+     private final JsonMapper objectMapper = CacheModel.getObjectMapper();
 
      private ChannelHandlerContext ctx;
 

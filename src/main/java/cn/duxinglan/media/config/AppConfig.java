@@ -13,11 +13,12 @@
   */
 package cn.duxinglan.media.config;
 
-import com.fasterxml.jackson.core.StreamReadFeature;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -33,6 +34,7 @@ public record AppConfig(WebrtcConfig webrtc) {
 
     /** 配置专用解析器，对未知字段、重复字段和字段类型错误立即报错。 */
     private static final YAMLMapper YAML_MAPPER = YAMLMapper.builder()
+            .configureForJackson2()
             .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,
                     DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES,
@@ -57,13 +59,13 @@ public record AppConfig(WebrtcConfig webrtc) {
             throw e;
         }
 
-        // 单独解析启动配置，信令仍使用现有的 JSON 映射器。
+        // Jackson 3 将读取和解析错误包装为运行时异常，这里保留调用方的 IOException 契约。
         AppConfig config;
         try {
             config = YAML_MAPPER.readValue(path.toFile(), AppConfig.class);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             log.error("读取启动配置失败，文件为 {}", path, e);
-            throw e;
+            throw new IOException("读取启动配置失败，文件为 " + path, e);
         }
 
         require(config != null && config.webrtc() != null, path, "必须指定 webrtc 配置段");

@@ -19,7 +19,7 @@
  import cn.duxinglan.media.core.signaling.init.InitRequest;
  import cn.duxinglan.media.core.signaling.init.InitResponse;
  import cn.duxinglan.media.module.CacheModel;
- import com.fasterxml.jackson.databind.ObjectMapper;
+ import tools.jackson.databind.json.JsonMapper;
  import lombok.extern.slf4j.Slf4j;
  import org.jspecify.annotations.NonNull;
 
@@ -37,7 +37,7 @@
   * <p>
   * 核心组件说明：
   * - {@link EndpointManager}：负责创建、获取和移除端点的管理器。
-  * - {@link ObjectMapper}：用于将信令消息的 JSON 数据解析为具体的对象类型。
+  * - {@link JsonMapper}：用于将信令消息的 JSON 数据解析为具体的对象类型。
   * <p>
   * 方法：
   * - {@code onMessage(SignalingConnection signalingConnection, SignalMessage msg)}：
@@ -60,7 +60,8 @@
  @Slf4j
  public class SignalServer {
 
-     private final ObjectMapper objectMapper = CacheModel.getObjectMapper();
+     /** 用于处理 信令 JSON 的共享映射器。 */
+     private final JsonMapper objectMapper = CacheModel.getObjectMapper();
 
 
      /**

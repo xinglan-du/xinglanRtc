@@ -28,7 +28,7 @@
  import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.util.UUIDUtils;
  import cn.duxinglan.sdp.entity.IceInfo;
- import com.fasterxml.jackson.databind.ObjectMapper;
+ import tools.jackson.databind.json.JsonMapper;
  import io.netty.util.concurrent.EventExecutor;
  import lombok.extern.slf4j.Slf4j;
  import java.util.concurrent.atomic.AtomicBoolean;
@@ -53,7 +53,8 @@
 
      private final WebrtcProcessorEvent webrtcProcessorEvent;
 
-     private final ObjectMapper objectMapper = CacheModel.getObjectMapper();
+     /** 用于处理 WebRTC 信令 JSON 的共享映射器。 */
+     private final JsonMapper objectMapper = CacheModel.getObjectMapper();
 
      private final TransportContext transportContext;
 

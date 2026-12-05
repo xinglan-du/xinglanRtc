@@ -14,9 +14,9 @@
  package cn.duxinglan.media.module;
 
  import cn.duxinglan.sdp.entity.Candidate;
- import com.fasterxml.jackson.databind.ObjectMapper;
  import lombok.Getter;
  import lombok.Setter;
+ import tools.jackson.databind.json.JsonMapper;
 
  import java.net.InetAddress;
 
@@ -27,17 +27,9 @@
   */
  public class CacheModel {
 
-     /**
-      * 一个静态的、不可变的 ObjectMapper 实例，用于在整个应用中处理对象与 JSON 字符串之间的转换。
-      * <p>
-      * ObjectMapper 是 Jackson 库的核心类，提供了对象序列化为 JSON 和解析 JSON 为对象的功能。
-      * <p>
-      * 此实例通过静态块完成初始化，并且使用了 @Getter 注解，允许外部通过访问器获取此对象。
-      * <p>
-      * 该对象在类加载时一次性创建，避免了多次实例化带来的性能开销。
-      */
+     /** 用于信令 JSON 和媒体描述对象转换的共享映射器。 */
      @Getter
-     private static final ObjectMapper objectMapper;
+     private static final JsonMapper objectMapper;
 
      /**
       * 静态变量，表示本地网络地址。
@@ -75,7 +67,8 @@
      private static Candidate localCandidate;
 
      static {
-         objectMapper = new ObjectMapper();
+         // 沿用 Jackson 2 的信令序列化和反序列化默认配置，避免改变现有客户端行为。
+         objectMapper = JsonMapper.builderWithJackson2Defaults().build();
      }
 
 

@@ -17,31 +17,39 @@
  import cn.duxinglan.media.core.signaling.SignalMessage;
  import cn.duxinglan.media.core.signaling.SignalingConnection;
  import cn.duxinglan.media.module.CacheModel;
- import com.fasterxml.jackson.core.JsonProcessingException;
- import com.fasterxml.jackson.databind.ObjectMapper;
+ import tools.jackson.core.JacksonException;
+ import tools.jackson.databind.json.JsonMapper;
  import io.netty.channel.ChannelHandlerContext;
  import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
  import lombok.extern.slf4j.Slf4j;
 
+ /**
+  * 通过 WebSocket 将信令消息作为 JSON 文本发送。
+  */
  @Slf4j
  public class WsSignalingConnection extends SignalingConnection {
 
      private final ChannelHandlerContext ctx;
 
-     private final ObjectMapper objectMapper = CacheModel.getObjectMapper();
+     /** 用于处理 信令 JSON 的共享映射器。 */
+     private final JsonMapper objectMapper = CacheModel.getObjectMapper();
 
      public WsSignalingConnection(ChannelHandlerContext ctx) {
          this.ctx = ctx;
      }
 
 
+     /**
+      * 将信令消息序列化后写入 WebSocket 通道。
+      * @param msg 待发送的信令消息
+      */
      @Override
      protected void sendSignal(SignalMessage msg) {
-         String message = null;
          try {
-             message = objectMapper.writeValueAsString(msg);
+             // 只有完整序列化成功后才将文本帧交给 Netty。
+             String message = objectMapper.writeValueAsString(msg);
              ctx.writeAndFlush(new TextWebSocketFrame(message));
-         } catch (JsonProcessingException e) {
+         } catch (JacksonException e) {
              log.error(e.getMessage(), e);
          }
      }
