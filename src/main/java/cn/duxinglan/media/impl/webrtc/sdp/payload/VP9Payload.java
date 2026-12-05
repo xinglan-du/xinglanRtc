@@ -16,6 +16,9 @@
 
  import cn.duxinglan.sdp.entity.rtp.*;
 
+ /**
+  * 定义服务端默认 SDP 中 VP9 主载荷及其 RTX 载荷。
+  */
  public class VP9Payload {
 
      public static RtpPayload defaultVp9Pt98RtpPayload() {
@@ -62,9 +65,14 @@
          return rtpPayload;
      }
 
+     /**
+      * 创建 VP9 Profile 2 的 RTX 载荷定义。
+      * @return PT 为 101、关联主载荷 PT 为 100 的 RTX 格式
+      */
      public static RtpPayload defaultVp9Pt101RtxRtpPayload() {
          RtpPayload rtpPayload = new RtpPayload();
-         rtpPayload.setPayloadType(99);
+         // PT 99 已分配给 Profile 0 的 RTX，重复使用会覆盖该格式的 apt。
+         rtpPayload.setPayloadType(101);
          rtpPayload.setEncodingName("rtx");
          rtpPayload.setClockRate(90000);
          rtpPayload.setFmtp(new FmtpAttributes(100));

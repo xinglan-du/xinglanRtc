@@ -61,7 +61,8 @@ all rights to pursue legal remedies.
 
 1. ~~改造 `App` 的 ICE candidate 配置，通过启动配置指定浏览器可达的媒体地址。~~ **已完成**，地址由 `xinglan-rtc.yaml` 中的 `webrtc.advertisedAddress` 指定。
 2. ~~用现有 Demo 验证单机 WebRTC 转发。~~ **已完成**。使用服务端局域网 IP 和三个独立的 Chrome 会话，验证了音视频发布与订阅、晚加入和退出重进。所有端点退出后，会话、传输、UDP 上下文和路由绑定均回收。
-3. **下一步是对齐上下行 SDP 协商与 RTP 转发。** 确认 Payload Type 和 RTP 头扩展按接收端协商结果映射，并校验 RTCP 报告和关键帧请求链路。
+3. ~~修复服务端默认 Payload Type 表的 VP9 RTX 冲突。~~ **已完成**。服务端首份 Offer 用统一 PT 表建立编号约定。已修正 VP9 主 PT `98` 与 RTX `99`、主 PT `100` 与 RTX `101` 的关联，并核对首份 Offer 和后续订阅 Offer 中的 PT 与 RTX `apt`。双浏览器联调已验证 AV1 和 Opus 的上下行 PT 一致。
+4. **下一步是按每轮 SDP 的实际协商结果约束转发。** 沿用服务端先发 Offer 的流程，核对浏览器推流和订阅时确认的编码、PT 与 RTP 头扩展。先让下行转发遵循订阅端 Answer，再验证 RTCP 的 SR、RR 和 PLI 链路。
 
 ### 中期目标
 
