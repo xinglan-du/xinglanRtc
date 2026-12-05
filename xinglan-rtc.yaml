@@ -1,0 +1,6 @@
+webrtc:
+  signalingPort: 8080
+  signalingPath: "/xinglan"
+  webrtcRtpPort: 28889
+  # 本机联调使用回环地址。局域网联调时改为服务器的局域网 IP。
+  advertisedAddress: "127.0.0.1"

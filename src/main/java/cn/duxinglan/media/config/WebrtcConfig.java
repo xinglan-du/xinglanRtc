@@ -18,7 +18,7 @@ import lombok.Data;
  **/
 
 /**
- * WebRTC 监听参数及固定媒体执行器线程数配置。
+ * WebRTC 信令监听、UDP 通告与媒体执行器配置。
  */
 @Data
 public class WebrtcConfig {
@@ -42,10 +42,18 @@ public class WebrtcConfig {
 
     private String signalingPath = "/xinglan";
 
+    /**
+     * WebRTC 媒体 UDP 监听端口，也是当前 host candidate 的通告端口。
+     */
     private int webrtcRtpPort = 28889;
 
     /**
-     * 最大待编码队列大小，单位为字节。
+     * ICE host candidate 中通告给客户端的 IP 地址，必填。
+     */
+    private String advertisedAddress;
+
+    /**
+     * UDP 发送队列最多容纳的已编码数据报数量。
      */
     private int maxEncodedQueueSize = 1024 * 50;
 }

@@ -73,3 +73,15 @@ all rights to pursue legal remedies.
 
 - 支持 WebRTC 和 SIP 终端混合加入同一场多人通话，浏览器可收发音视频，IP 电话可参与语音通话。
 - 根据各终端协商的媒体能力处理转发、混音和必要的转码，并支持后续接入其他通话协议。
+
+## 本地启动
+
+项目根目录的 [xinglan-rtc.yaml](xinglan-rtc.yaml) 可用于本机联调。局域网联调时，将 `webrtc.advertisedAddress` 改为浏览器可达的服务器 IP。该地址用于生成 ICE candidate，媒体服务监听 `webrtc.webrtcRtpPort` 指定的 UDP 端口。
+
+使用 Java 25 打包后，从项目根目录启动。
+
+```bash
+java -jar target/rtc-0.5-SNAPSHOT.jar --config xinglan-rtc.yaml
+```
+
+省略 `--config` 时，服务读取工作目录下的 `xinglan-rtc.yaml`。在 IntelliJ IDEA 中运行 `cn.duxinglan.App` 时，可将工作目录设为项目根目录，或通过程序参数指定配置文件路径。文件缺失、字段拼写错误或配置值无效时，服务会在监听端口前退出并记录错误。
