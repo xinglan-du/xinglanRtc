@@ -17,6 +17,8 @@
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import lombok.Getter;
 
+ import java.util.Optional;
+
  public enum ExtensionType {
 
      /**
@@ -44,13 +46,13 @@
      }
 
 
-     public static ExtensionType forValue(String value) {
+     public static Optional<ExtensionType> forValue(String value) {
          for (ExtensionType extensionType : values()) {
              if (extensionType.value.equals(value)) {
-                 return extensionType;
+                 return Optional.of(extensionType);
              }
          }
-         return null;
+         return Optional.empty();
      }
 
 

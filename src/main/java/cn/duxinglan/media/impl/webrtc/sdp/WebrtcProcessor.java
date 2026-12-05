@@ -385,7 +385,8 @@
          readInfo.setRtpPayloads(mediaDescription.getRtpPayloads());
          readInfo.setSsrcGroups(mediaDescription.getSsrcGroups());
          mediaDescription.getExtMap().forEach((id, extMap) ->
-                 mediaLineInfo.addExtension(new Extension(id, ExtensionType.forValue(extMap.value()), type)));
+                 ExtensionType.forValue(extMap.value())
+                         .ifPresent(extensionType -> mediaLineInfo.addExtension(new Extension(id, extensionType, type))));
          mediaLineInfo.setReadInfo(readInfo);
          if (isAdd) {
              webrtcProcessorEvent.onAddWebrtcProducer(mediaLineInfo);
