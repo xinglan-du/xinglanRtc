@@ -146,11 +146,12 @@
              selector = Selector.open();
              channel.register(selector, SelectionKey.OP_READ);
              synchronized (sendLifecycleLock) {
+                 // 发送线程启动后会立即读取运行标志，必须先发布可发送状态。
+                 sendRunning.set(true);
                  sendThread.start();
              }
              // 发送资源就绪后才允许接收线程向业务层投递
              running = true;
-             sendRunning.set(true);
              receiveRunning.set(true);
              receiveThread.start();
          } catch (IOException | RuntimeException e) {
@@ -246,18 +247,20 @@
 
 
      /**
-      * 尝试发送完整 UDP 数据报，不修改或释放输入缓冲区。
+      * 将数据报加入发送队列，成功时移交缓冲区的一次引用。
       *
       * @param remoteAddress 目标地址
-      * @param byteBuf       调用期间有效的已编码数据
-      * @throws IOException 网络发送失败或非阻塞通道当前无法发送时抛出
+      * @param byteBuf 已编码的数据，拒绝入队时由调用方释放
+      * @throws IOException 发送已关闭或队列已满时抛出
       */
      @Override
      public void send(InetSocketAddress remoteAddress, ByteBuf byteBuf) throws IOException {
-         boolean offered;
-         offered = sendQueue.offer(new EncodedDatagram(remoteAddress, byteBuf));
-         if (!offered) {
-             log.debug("UDP发送队列已满，拒绝入队，远端地址:{}", remoteAddress);
+         synchronized (sendLifecycleLock) {
+             // 入队与停止接纳共用生命周期锁，防止停机排空后遗留缓冲区。
+             if (!sendRunning.get() || !sendQueue.offer(new EncodedDatagram(remoteAddress, byteBuf))) {
+                 log.debug("UDP发送已关闭或队列已满，拒绝入队，远端地址:{}", remoteAddress);
+                 throw new IOException("UDP send queue rejected the datagram");
+             }
          }
      }
 
@@ -305,17 +308,16 @@
      }
 
      /**
-      * 原子停止接纳并取出积压包，再投递停止标记唤醒 take；锁外释放取出的引用。
-      * 不通过 interrupt 唤醒，避免中断 DatagramChannel 导致共享收发通道关闭。
+      * 原子停止接纳并取出积压包，锁外释放取出的引用。
+      * 发送线程通过有超时的 poll 退出，避免中断 DatagramChannel 导致共享收发通道关闭。
       */
      private void requestSendingClose() {
          List<EncodedDatagram> discarded = new ArrayList<>();
          synchronized (sendLifecycleLock) {
-             if (sendRunning.get()) {
+             if (!sendRunning.getAndSet(false)) {
                  return;
              }
-             sendRunning.set(false);
-             // 提交方也持有此锁，排空后至少留出一个位置，关闭后不再有数据入队
+             // 提交方也持有此锁，排空后不会再有数据入队。
              sendQueue.drainTo(discarded);
          }
          for (EncodedDatagram encodedDatagram : discarded) {

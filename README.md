@@ -60,8 +60,8 @@ all rights to pursue legal remedies.
 ### 近期目标
 
 1. ~~改造 `App` 的 ICE candidate 配置，通过启动配置指定浏览器可达的媒体地址。~~ **已完成**，地址由 `xinglan-rtc.yaml` 中的 `webrtc.advertisedAddress` 指定。
-2. **下一步：用现有 Demo 验证单机 WebRTC 转发。** 先让一个浏览器发布视频、另一个浏览器订阅，再加入音频和第三个浏览器，验证晚加入、退出重连以及会话和媒体资源回收。
-3. 对齐上下行 SDP 协商与 RTP 转发，确认 Payload Type 和头扩展按接收端协商结果映射，校验 RTCP 报告和关键帧请求链路。
+2. ~~用现有 Demo 验证单机 WebRTC 转发。~~ **已完成**。使用服务端局域网 IP 和三个独立的 Chrome 会话，验证了音视频发布与订阅、晚加入和退出重进。所有端点退出后，会话、传输、UDP 上下文和路由绑定均回收。
+3. **下一步是对齐上下行 SDP 协商与 RTP 转发。** 确认 Payload Type 和 RTP 头扩展按接收端协商结果映射，并校验 RTCP 报告和关键帧请求链路。
 
 ### 中期目标
 

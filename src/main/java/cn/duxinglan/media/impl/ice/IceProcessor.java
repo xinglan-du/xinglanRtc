@@ -16,11 +16,11 @@
 
  import cn.duxinglan.ice.attribute.*;
  import cn.duxinglan.ice.message.StunMessage;
- import cn.duxinglan.media.core.context.ChannelContext;
  import cn.duxinglan.media.impl.TransportContext;
  import io.netty.buffer.ByteBuf;
  import lombok.extern.slf4j.Slf4j;
 
+ import java.net.InetSocketAddress;
  import java.security.InvalidKeyException;
  import java.security.MessageDigest;
  import java.security.NoSuchAlgorithmException;
@@ -70,10 +70,10 @@
       * 如果接收到正确的绑定请求消息，本方法会发送一个绑定响应消息，并根据消息的 USE-CANDIDATE 属性
       * 决定是否将当前通道标记为被选中。
       *
-      * @param channelContext 通道上下文实例，提供远程地址、数据发送和缓冲区分配功能。
-      * @param packet         收到的 STUN 数据包，包含需要处理的网络数据。
+      * @param remoteAddress 发出 STUN 请求的 UDP 地址和端口
+      * @param packet 借用的 STUN 数据包，由调用方负责释放
       */
-     public void receiveProcess(ChannelContext channelContext, ByteBuf packet) {
+     public void receiveProcess(InetSocketAddress remoteAddress, ByteBuf packet) {
          StunMessage.decode(packet).ifPresent(message -> {
              try {
                  UsernameAttribute attributes = (UsernameAttribute) message.getAttributes(AttributeType.USERNAME);
@@ -81,18 +81,14 @@
                  Optional<TransportContext> byUfrag = iceProcessorEvent.findByUfrag(username[0]);
                  byUfrag.ifPresent(transportContext -> {
                      String password = transportContext.getLocal().pwd();
-                     //校验数据
+                     // 普通连通性检查只回复地址。提名成功时先发布传输，让对端收到回复后可以立即发起 DTLS。
                      if (verifyData(message, password)) {
-                         //这里要标志当前端口已经认证成功
-                         StunMessage bindingSuccessMessage = StunMessage.createBindingSuccessMessage(password, message, channelContext.getRemoteAddress());
-
-                         iceProcessorEvent.onSendStunMessage(channelContext, bindingSuccessMessage);
-
-                         PriorityAttribute priorityAttribute = (PriorityAttribute) message.getAttributes(AttributeType.PRIORITY);
-                         UseCandidate useCandidate = (UseCandidate) message.getAttributes(AttributeType.USE_CANDIDATE);
-                         if (useCandidate != null) {
-                             iceProcessorEvent.onTransportContext(channelContext, transportContext);
+                         if (message.getAttributes(AttributeType.USE_CANDIDATE) != null
+                                 && !iceProcessorEvent.onTransportContext(remoteAddress, transportContext)) {
+                             return;
                          }
+                         StunMessage response = StunMessage.createBindingSuccessMessage(password, message, remoteAddress);
+                         iceProcessorEvent.onSendStunMessage(remoteAddress, response);
                      }
                  });
              } catch (Exception e) {
@@ -179,9 +175,20 @@
 
          Optional<TransportContext> findByUfrag(String ufrag);
 
-         void onTransportContext(ChannelContext channelContext, TransportContext transportContext);
+         /**
+          * 绑定已认证并提名的远端地址。
+          * @param remoteAddress 远端 UDP 地址和端口
+          * @param transportContext ICE 用户名关联的会话传输上下文
+          * @return 是否已有或成功建立传输绑定
+          */
+         boolean onTransportContext(InetSocketAddress remoteAddress, TransportContext transportContext);
 
-         void onSendStunMessage(ChannelContext channelContext, StunMessage stunMessage);
+         /**
+          * 向请求来源回复 STUN 消息。
+          * @param remoteAddress 远端 UDP 地址和端口
+          * @param stunMessage 待编码的回复
+          */
+         void onSendStunMessage(InetSocketAddress remoteAddress, StunMessage stunMessage);
 
      }
  }

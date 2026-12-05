@@ -17,6 +17,7 @@ import cn.duxinglan.ice.message.StunMessage;
 import cn.duxinglan.media.config.WebrtcConfig;
 import cn.duxinglan.media.core.context.ChannelContext;
 import cn.duxinglan.media.core.endpoint.EndpointFactory;
+import cn.duxinglan.media.core.MediaSession;
 import cn.duxinglan.media.core.signaling.ISignalingChannelEvent;
 import cn.duxinglan.media.core.signaling.ProtocolType;
 import cn.duxinglan.media.core.signaling.SignalMessage;
@@ -78,14 +79,20 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     private final Map<String, WebRtcEndpoint> endpoints = new ConcurrentHashMap<>();
 
 
-    private final Map<ChannelContext, WebrtcTransportSession> webrtcNodeServerMap = new ConcurrentHashMap<>();
+    /** 已提名的 UDP 上下文对应的传输。收包和控制报文编码线程只读此索引。 */
+    private final Map<UdpChannelContext, WebrtcTransportSession> webrtcNodeServerMap = new ConcurrentHashMap<>();
 
 
     /**
-     * 地址对应的稳定远端身份，生命周期清理与接收线程可并发访问。
+     * 已提名远端地址对应的 UDP 上下文。媒体收包线程只查询此索引。
      */
     private final Map<InetSocketAddress, UdpChannelContext> channelContextMap = new ConcurrentHashMap<>();
 
+    /** 串行化 ICE 登记、传输发布和索引清理，收包查询不获取此锁。 */
+    private final Object transportLock = new Object();
+
+    /** 服务停止后拒绝新的 ICE 登记和传输绑定，由 transportLock 保护。 */
+    private boolean stopping;
 
     private final IceProcessor iceProcessor = new IceProcessor(this);
 
@@ -194,10 +201,14 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
      */
     @Override
     public void onIceInfo(TransportContext context) {
-        String ufrag = context.getLocal().ufrag();
-        iceContextMap.put(ufrag, context);
-        String remoteUfrag = context.getRemote().ufrag();
-        iceContextMap.put(remoteUfrag, context);
+        synchronized (transportLock) {
+            // 与端点关闭串行更新，防止排队中的协商任务重新登记已关闭会话。
+            if (stopping || context.getSession().isClosed()) {
+                return;
+            }
+            iceContextMap.put(context.getLocal().ufrag(), context);
+            iceContextMap.put(context.getRemote().ufrag(), context);
+        }
     }
 
     @Override
@@ -208,40 +219,65 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     }
 
     /**
-     * 创建或获取远端传输实例，成功提交媒体发送器绑定后才向收包线程发布索引。
+     * 为已认证并提名的地址建立传输，成功提交媒体发送器绑定后向收包线程发布索引。
      *
-     * @param channelContext   远端通道上下文
+     * @param remoteAddress 远端 UDP 地址和端口
      * @param transportContext ICE 认证关联的传输上下文
+     * @return 是否已有或成功建立传输绑定
      */
     @Override
-    public void onTransportContext(ChannelContext channelContext, TransportContext transportContext) {
-        WebrtcTransportSession transportSession = webrtcNodeServerMap.get(channelContext);
-        if (transportSession != null && !transportSession.getSessionId().equals(transportContext.getSession().getSessionId())) {
-            transportSession.close();
-            webrtcNodeServerMap.remove(channelContext);
-            transportSession = null;
-        }
-        if (transportSession == null) {
-            transportSession = new WebrtcTransportSession(channelContext, transportContext);
+    public boolean onTransportContext(InetSocketAddress remoteAddress, TransportContext transportContext) {
+        synchronized (transportLock) {
+            MediaSession session = transportContext.getSession();
+            if (stopping || session.isClosed()) {
+                return false;
+            }
+
+            UdpChannelContext previousContext = channelContextMap.get(remoteAddress);
+            WebrtcTransportSession previousSession = previousContext == null ? null : webrtcNodeServerMap.get(previousContext);
+            // STUN 重传可能重复提名。只有远端归属变化时才换一个上下文身份。
+            if (previousSession != null && previousSession.getSessionId().equals(session.getSessionId())) {
+                return true;
+            }
+
+            UdpChannelContext channelContext = new UdpChannelContext(udpChannel, remoteAddress, this::encodeControlPacket);
+            WebrtcTransportSession transportSession = new WebrtcTransportSession(channelContext, transportContext);
             // 先提交绑定再发布索引，保证收包线程投递的媒体任务排在绑定之后
-            if (!transportContext.getSession().bindMediaPacketSender(transportSession)) {
-                log.warn("绑定媒体发送器被拒绝，远端地址:{}", channelContext.getRemoteAddress());
+            if (!session.bindMediaPacketSender(transportSession)) {
+                log.warn("绑定媒体发送器被拒绝，远端地址:{}", remoteAddress);
                 transportSession.close();
-                return;
+                channelContext.close();
+                return false;
+            }
+            if (previousSession != null) {
+                removeTransport(previousContext, previousSession);
             }
             webrtcNodeServerMap.put(channelContext, transportSession);
+            channelContextMap.put(remoteAddress, channelContext);
+            return true;
         }
     }
 
+    /**
+     * 按源地址回复 STUN。普通连通性检查无需持久化 UDP 上下文。
+     * @param remoteAddress 远端 UDP 地址和端口
+     * @param stunMessage 待编码的回复
+     */
     @Override
-    public void onSendStunMessage(ChannelContext channelContext, StunMessage stunMessage) {
-        int totalLength = stunMessage.getTotalLength();
-        ByteBuf byteBuf = channelContext.allocateByteBuf(totalLength);
-        stunMessage.writeTo(byteBuf);
+    public void onSendStunMessage(InetSocketAddress remoteAddress, StunMessage stunMessage) {
+        ByteBuf byteBuf = udpChannel.allocateByteBuf(stunMessage.getTotalLength());
+        boolean submitted = false;
         try {
-            this.udpChannel.send(channelContext.getRemoteAddress(), byteBuf);
+            // 只有发送队列接纳数据报后才移交缓冲区引用。
+            stunMessage.writeTo(byteBuf);
+            udpChannel.send(remoteAddress, byteBuf);
+            submitted = true;
         } catch (IOException e) {
-            log.warn("发送 STUN 消息失败，远端地址:{}", channelContext.getRemoteAddress());
+            log.debug("提交 STUN 回复失败，远端地址:{}", remoteAddress, e);
+        } finally {
+            if (!submitted) {
+                byteBuf.release();
+            }
         }
     }
 
@@ -252,33 +288,35 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
      */
     @Override
     public void onEndpointClosed(String sessionId) {
-        endpoints.remove(sessionId);
-        iceContextMap.values().removeIf(context -> context.getSession().getSessionId().equals(sessionId));
-        webrtcNodeServerMap.entrySet().removeIf(entry -> {
-            if (!entry.getValue().getSessionId().equals(sessionId)) return false;
-            entry.getValue().close();
-            removeChannelContext(entry.getKey());
-            return true;
-        });
+        synchronized (transportLock) {
+            // 移除 ICE 登记和已发布传输，防止迟到的 STUN 重新登记已关闭会话。
+            endpoints.remove(sessionId);
+            iceContextMap.values().removeIf(context -> context.getSession().getSessionId().equals(sessionId));
+            webrtcNodeServerMap.forEach((context, transport) -> {
+                if (transport.getSessionId().equals(sessionId)) {
+                    removeTransport(context, transport);
+                }
+            });
+        }
     }
 
     /**
      * 将 STUN 数据投递到独立线程，借用原始引用且不改变原始索引。
      * 保留的独立引用在任务结束、服务关闭跳过处理或提交失败时释放。
      *
-     * @param channelContext 远端通道上下文
+     * @param remoteAddress STUN 请求的 UDP 来源地址
      * @param packet         调用期间有效的原始 STUN 数据
      */
-    private void submitStunPacket(ChannelContext channelContext, @NonNull ByteBuf packet) {
+    private void submitStunPacket(InetSocketAddress remoteAddress, @NonNull ByteBuf packet) {
         // 在入队前保留引用，保证排队期间缓冲区仍然有效
         packet.retain();
         boolean submitted = false;
         try {
             stunExecutor.execute(() -> {
                 try {
-                    iceProcessor.receiveProcess(channelContext, packet);
+                    iceProcessor.receiveProcess(remoteAddress, packet);
                 } catch (Exception e) {
-                    log.warn("STUN处理失败，远端地址:{}", channelContext.getRemoteAddress(), e);
+                    log.warn("STUN处理失败，远端地址:{}", remoteAddress, e);
                 } finally {
                     // 释放属于异步任务的引用
                     packet.release();
@@ -286,7 +324,7 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
             });
             submitted = true;
         } catch (RejectedExecutionException e) {
-            log.warn("STUN队列已满或执行器已关闭，丢弃数据，远端地址:{}", channelContext.getRemoteAddress());
+            log.warn("STUN队列已满或执行器已关闭，丢弃数据，远端地址:{}", remoteAddress);
         } finally {
             // 提交失败时没有任务接管引用，由当前线程回收
             if (!submitted) {
@@ -299,6 +337,10 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
      * 停止服务并等待已接纳任务清理，只允许从外部控制线程调用，禁止工作线程阻塞等待自身。
      */
     public void stop() {
+        synchronized (transportLock) {
+            // 先禁止迟到的 ICE 任务发布新绑定，再停止网络接收。
+            stopping = true;
+        }
         //先停止接受端点创建
         EndpointFactory.getInstance().unregisterEndpointCreator(ProtocolType.WEBRTC);
         try {
@@ -306,10 +348,10 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         } catch (IOException e) {
             log.error("停止UDP通道失败", e);
         }
-        //默认优先关接受端口，关闭的时候不会出现新数据
-        channelContextMap.values().forEach(UdpChannelContext::close);
-        channelContextMap.clear();
-
+        synchronized (transportLock) {
+            webrtcNodeServerMap.forEach(this::removeTransport);
+            iceContextMap.clear();
+        }
 
         websocketSignalingBootstrap.stopAccepting();
 
@@ -331,11 +373,17 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
         websocketSignalingBootstrap.stop();
     }
 
-    private void removeChannelContext(@NonNull ChannelContext context) {
-        UdpChannelContext remove = channelContextMap.remove(context.getRemoteAddress());
-        if (remove != null) {
-            remove.close();
-        }
+    /**
+     * 在持有传输锁时解除指定传输，保留可能已发布的同地址新上下文。
+     * @param context 待移除的 UDP 上下文
+     * @param transport 该上下文对应的传输
+     */
+    private void removeTransport(UdpChannelContext context, WebrtcTransportSession transport) {
+        // 先解除查找入口，再关闭旧传输及关联的握手资源。
+        channelContextMap.remove(context.getRemoteAddress(), context);
+        webrtcNodeServerMap.remove(context, transport);
+        transport.close();
+        context.close();
     }
 
     /**
@@ -349,10 +397,13 @@ public class WebrtcService implements ISignalingChannelEvent<ChannelHandlerConte
     public void onReceive(InetSocketAddress socketAddress, ByteBuf packet) {
         try {
             long arrivalTimeNs = System.nanoTime();
-            UdpChannelContext context = channelContextMap.computeIfAbsent(socketAddress, address -> new UdpChannelContext(udpChannel, address, this::encodeControlPacket));
-            // STUN 尚未认证时可以没有 Session，使用稳定远端身份完成异步认证和回复
+            // STUN 探测只传来源地址。媒体包只允许进入已有 ICE 绑定的传输。
             if (iceProcessor.isStunMessage(packet)) {
-                submitStunPacket(context, packet);
+                submitStunPacket(socketAddress, packet);
+                return;
+            }
+            UdpChannelContext context = channelContextMap.get(socketAddress);
+            if (context == null) {
                 return;
             }
             WebrtcTransportSession session = webrtcNodeServerMap.get(context);
