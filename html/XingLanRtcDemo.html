@@ -342,9 +342,9 @@
     async function switchCamera() {
         const cameraId = document.getElementById("cameraSelect").value;
 
-        // 获取新视频轨道
+        // 首次授权前设备编号可能为空，此时使用默认摄像头触发采集与授权。
         const newStream = await navigator.mediaDevices.getUserMedia({
-            video: {deviceId: {exact: cameraId}}
+            video: cameraId ? {deviceId: {exact: cameraId}} : true
         });
         const newTrack = newStream.getVideoTracks()[0];
 
@@ -383,8 +383,9 @@
     async function switchMic() {
         const micId = document.getElementById("micSelect").value;
 
+        // 首次授权前设备编号可能为空，此时使用默认麦克风触发采集与授权。
         const stream = await navigator.mediaDevices.getUserMedia({
-            audio: {deviceId: {exact: micId}}
+            audio: micId ? {deviceId: {exact: micId}} : true
         });
 
         const newAudioTrack = stream.getAudioTracks()[0];
