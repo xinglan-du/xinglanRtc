@@ -26,6 +26,7 @@
  import cn.duxinglan.media.impl.protocol.rtp.extension.RtpExtensionProfileFactory;
  import cn.duxinglan.media.impl.protocol.rtp.extension.RtpExtensionProfileSelector;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.sdp.entity.rtp.RtpPayload;
  import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
  import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
  import cn.duxinglan.media.impl.webrtc.stats.out.OutboundRtpStreamStats;
@@ -65,6 +66,9 @@
 
      private final String mid;
 
+     /** 源流 PT 对应的格式快照，独立于后续本地 Offer 对 sendInfo 的更新。 */
+     private final Map<Integer, RtpPayload> sourcePayloads;
+
 
      /** 源会话的异步反馈入口，只在所属会话执行器中读写。 */
      private MediaStreamControl mediaStreamControl;
@@ -89,14 +93,17 @@
       * @param mid 下行媒体行标识
       * @param consumerEvent 下行媒体包发送事件接收方
       * @param ownerSession 当前消费者所属的目标会话
+      * @param sourcePayloads 源流协商的载荷格式，独立于下行 Offer
       */
      public WebrtcConsumer(OutboundMediaContext outboundMediaContext, String mid,
-                           ConsumerEvent consumerEvent, MediaSession ownerSession) {
+                           ConsumerEvent consumerEvent, MediaSession ownerSession,
+                           Map<Integer, RtpPayload> sourcePayloads) {
          this.ownerSession = ownerSession;
          this.outboundMediaContext = outboundMediaContext;
          this.mid = mid;
          this.outboundMediaLineContext = outboundMediaContext.getMediaLineContext(mid);
          this.consumerEvent = consumerEvent;
+         this.sourcePayloads = Map.copyOf(sourcePayloads);
          this.ssrcs = getInfo().getSsrcMap().keySet().stream()
                  .mapToLong(Long::longValue)
                  .toArray();
@@ -215,6 +222,10 @@
       * @param extensionData 独立扩展副本
       */
      private void handleRtpPacket(RtpPacket packet, List<ExtensionData> extensionData) {
+         // 在目标执行器检查最新 Answer；未确认或格式不兼容时不更新统计、不发送。
+         if (!outboundMediaLineContext.acceptsPayload(sourcePayloads.get((int) packet.getPayloadType()))) {
+             return;
+         }
          RtpPacket rtpPacket = new RtpPacket();
          rtpPacket.setVersion(packet.getVersion());
          rtpPacket.setPadding(packet.getPadding());

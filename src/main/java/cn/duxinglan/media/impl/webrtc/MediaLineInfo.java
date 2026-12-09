@@ -81,6 +81,12 @@ public class MediaLineInfo {
     private Info readInfo;
 
 
+    /** 已确认的下行格式，未协商或被拒绝时为空；仅由所属媒体执行器读写。 */
+    private Map<Integer, RtpPayload> acceptedSendPayloads = Map.of();
+
+    /** 独立于上行及本地 Offer 的下行扩展映射，仅由所属媒体执行器读写。 */
+    private ExtensionManager acceptedSendExtensions = new ExtensionManager();
+
     private ExtensionManager extensionManager = new ExtensionManager();
 
 
@@ -159,22 +165,52 @@ public class MediaLineInfo {
     }
 
 
+    /** 向消费者提供已经由远端 Answer 确认的下行协商信息。 */
     public class WebrtcSdpMediaOutboundContext implements OutboundMediaContext.OutboundMediaLineContext {
 
+        /** @return 本地发送 SSRC 和 Offer 载荷信息 */
         @Override
         public Info getSendInfo() {
             return sendInfo;
         }
 
 
+        /**
+         * 使用统一 PT 表进行保守匹配，不对不同编码参数进行转码或推测兼容性。
+         * @param sourcePayload 源流载荷格式
+         * @return PT、编码、时钟、声道和格式参数均一致时返回 true
+         */
         @Override
-        public Optional<ExtensionType> extensionIdToExtensionType(int id) {
-            return extensionManager.idToType(id);
+        public boolean acceptsPayload(RtpPayload sourcePayload) {
+            if (sourcePayload == null) {
+                return false;
+            }
+            RtpPayload accepted = acceptedSendPayloads.get(sourcePayload.getPayloadType());
+            return accepted != null
+                    && accepted.getEncodingName().equalsIgnoreCase(sourcePayload.getEncodingName())
+                    && accepted.getClockRate() == sourcePayload.getClockRate()
+                    && Objects.equals(accepted.getChannels(), sourcePayload.getChannels())
+                    && Objects.equals(accepted.getFmtp(), sourcePayload.getFmtp());
         }
 
+        /**
+         * 查询已确认扩展的类型。
+         * @param id 下行扩展 ID
+         * @return 对应扩展类型
+         */
+        @Override
+        public Optional<ExtensionType> extensionIdToExtensionType(int id) {
+            return acceptedSendExtensions.idToType(id);
+        }
+
+        /**
+         * 查询已确认扩展的下行 ID。
+         * @param type 扩展类型
+         * @return 对应下行 ID
+         */
         @Override
         public Optional<Integer> extensionTypeToExtensionId(ExtensionType type) {
-            return extensionManager.typeToId(type);
+            return acceptedSendExtensions.typeToId(type);
         }
     }
 

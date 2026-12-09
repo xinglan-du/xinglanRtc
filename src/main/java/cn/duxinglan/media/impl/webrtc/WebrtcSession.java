@@ -478,7 +478,7 @@
          }
          // 协商修改和消费者登记均在目标会话内完成
          String mid = outboundMediaContext.addSendMediaLineInfo(mediaInfoType, sendInfo);
-         WebrtcConsumer consumer = new WebrtcConsumer(outboundMediaContext, mid, this, this);
+         WebrtcConsumer consumer = new WebrtcConsumer(outboundMediaContext, mid, this, this, readInfo.getRtpPayloads());
          for (long ssrc : consumer.getSsrcs()) consumers.put(ssrc, consumer);
          return consumer;
      }

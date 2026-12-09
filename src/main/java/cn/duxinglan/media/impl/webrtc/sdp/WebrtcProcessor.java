@@ -20,6 +20,8 @@
  import cn.duxinglan.media.impl.ice.LocalIceInfo;
  import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.media.impl.webrtc.ExtensionManager;
+ import cn.duxinglan.sdp.entity.type.MediaDirectionType;
  import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
  import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
  import cn.duxinglan.media.module.CacheModel;
@@ -393,6 +395,10 @@
          }
      }
 
+     /**
+      * 处理远端信令，并在 Answer 到达后提交已确认的下行发送范围。
+      * @param rtcSessionDescriptionInit 远端 SDP 及其信令类型
+      */
      public void setRemoteDescription(RTCSessionDescriptionInit rtcSessionDescriptionInit) {
          synchronized (lock) {
              SessionDescription parse = SdpParser.parse(rtcSessionDescriptionInit.sdp());
@@ -406,7 +412,8 @@
                      log.error(e.getMessage(), e);
                  }
              } else if (rtcSessionDescriptionInit.type() == RTCSdpType.ANSWER) {
-                 //暂时不需要做任何处理
+                 // Answer 只确认本轮已经发出的媒体行，不让尚未协商的新 Consumer 提前发送
+                 applyOutboundAnswer(parse);
                  log.debug("接收到answer:{}", rtcSessionDescriptionInit.sdp());
              }
 
@@ -417,6 +424,60 @@
 
      }
 
+
+     /**
+      * 按本轮本地 Offer 和远端 Answer 更新下行发送范围。
+      * @param answer 已解析的远端应答
+      */
+     private void applyOutboundAnswer(SessionDescription answer) {
+         if (localSessionDescription == null) {
+             log.warn("没有本地Offer，忽略下行Answer");
+             return;
+         }
+         for (MediaDescription offered : localSessionDescription.getMediaDescriptions()) {
+             MediaLineInfo line = mediaLineInfoMap.get(offered.getMId().id());
+             if (line == null || line.getSendInfo() == null) {
+                 continue;
+             }
+             // 整体替换确认结果，避免被拒绝或删除的格式、扩展在重新协商后残留。
+             line.setAcceptedSendPayloads(Map.of());
+             line.setAcceptedSendExtensions(new ExtensionManager());
+             for (MediaDescription remote : answer.getMediaDescriptions()) {
+                 if (!offered.getMId().id().equals(remote.getMId().id())) {
+                     continue;
+                 }
+                 MediaDirectionType direction = remote.getMediaDirection() == null
+                         ? MediaDirectionType.SENDRECV : remote.getMediaDirection().type();
+                 if (remote.getInfo().port() == 0 || remote.getInfo().type() != offered.getInfo().type()
+                         || (direction != MediaDirectionType.RECVONLY
+                         && direction != MediaDirectionType.SENDRECV)) {
+                     log.debug("下行媒体行未获准发送，mid:{}", line.getMid());
+                     break;
+                 }
+                 Map<Integer, RtpPayload> accepted = new LinkedHashMap<>();
+                 remote.getRtpPayloads().forEach((pt, payload) -> {
+                     // Answer 不能引入本轮 Offer 未提供的 PT。
+                     RtpPayload local = offered.getRtpPayloads().get(pt);
+                     if (local != null && local.getEncodingName().equalsIgnoreCase(payload.getEncodingName())
+                             && local.getClockRate() == payload.getClockRate()
+                             && Objects.equals(local.getChannels(), payload.getChannels())
+                             && Objects.equals(local.getFmtp(), payload.getFmtp())) {
+                         accepted.put(pt, payload);
+                     }
+                 });
+                 line.setAcceptedSendPayloads(Map.copyOf(accepted));
+                 remote.getExtMap().forEach((id, extension) -> {
+                     // 当前仅支持默认 Offer 的单字节扩展，未知 URI 和未提供的 ID 不透传。
+                     ExtMap local = offered.getExtMap().get(id);
+                     if (id >= 1 && id <= 14 && local != null && local.value().equals(extension.value())) {
+                         ExtensionType.forValue(extension.value()).ifPresent(type ->
+                                 line.getAcceptedSendExtensions().put(new Extension(id, type, line.getMediaInfoType())));
+                     }
+                 });
+                 break;
+             }
+         }
+     }
 
      /**
       * 设置远程的会话描述。

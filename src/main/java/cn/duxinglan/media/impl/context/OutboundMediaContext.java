@@ -15,6 +15,7 @@
 
 
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.sdp.entity.rtp.RtpPayload;
  import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import org.jspecify.annotations.NonNull;
@@ -51,6 +52,13 @@
      public interface OutboundMediaLineContext extends MediaLineContext {
 
          MediaLineInfo.Info getSendInfo();
+
+         /**
+          * 检查源载荷是否符合已经确认的下行格式；未收到 Answer 时返回 false。
+          * @param sourcePayload 源流使用的载荷格式
+          * @return 当前下行是否允许转发该格式
+          */
+         boolean acceptsPayload(RtpPayload sourcePayload);
 
      }
  }
