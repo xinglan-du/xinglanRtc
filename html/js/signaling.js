@@ -1,45 +1,72 @@
 /** WebSocket 连接及现有端点信令格式。 */
-export function createSignaling({onOpen, onOffer, onAnswer, onClose, onError}) {
+export function createSignaling({onOpen, onOffer, onAnswer, onClose, onError, onState, onNodeRequested}) {
     const wsPath = "ws://127.0.0.1:8080/xinglan";
     let socket;
     let nodeId;
     let nodeRequested = false;
 
-    async function connect() {
-        socket = new WebSocket(wsPath);
+    function connect() {
+        if (socket) {
+            return;
+        }
+        const connection = new WebSocket(wsPath);
+        socket = connection;
+        onState(WebSocket.CONNECTING);
 
-        socket.onopen = async function () {
-            console.log("连接成功");
+        connection.onopen = () => {
+            if (socket !== connection || connection.readyState !== WebSocket.OPEN) {
+                return;
+            }
             try {
-                await onOpen();
+                onOpen();
+                onState(WebSocket.OPEN);
             } catch (error) {
                 onError(error);
+                close();
             }
         };
 
-        socket.onclose = function () {
-            console.log("连接断开");
+        connection.onclose = () => {
+            if (socket !== connection) {
+                return;
+            }
+            // 端点 ID 隶属当前 WebSocket，重连后必须重新申请。
+            socket = undefined;
+            nodeId = undefined;
+            nodeRequested = false;
             onClose();
+            onState(WebSocket.CLOSED);
         };
 
-        socket.onmessage = async function (event) {
+        connection.onmessage = async event => {
+            if (socket !== connection || connection.readyState !== WebSocket.OPEN) {
+                return;
+            }
             try {
-                console.log("收到消息：", event.data);
                 const jsonData = JSON.parse(event.data);
-
-                if (jsonData.type === 0) { // 收到端点创建结果
+                if (jsonData.type === 0) {
                     nodeId = jsonData.data.id;
-                    console.log("接收到创建node消息：", nodeId);
                 } else if (jsonData.type === 1) {
                     await handleNodeData(jsonData.data);
                 }
             } catch (error) {
-                onError(error);
+                if (socket === connection && connection.readyState === WebSocket.OPEN) {
+                    onError(error);
+                }
             }
         };
 
-        socket.onerror = function (error) {
-            onError(new Error("信令连接出错，请检查服务是否启动"));
+        connection.onerror = () => {
+            if (socket === connection && connection.readyState !== WebSocket.CLOSING) {
+                onError(new Error("信令连接出错，请检查服务是否启动"));
+            }
+        };
+    }
+
+    function close() {
+        if (socket && socket.readyState < WebSocket.CLOSING) {
+            onState(WebSocket.CLOSING);
+            socket.close();
         }
     }
 
@@ -82,14 +109,13 @@ export function createSignaling({onOpen, onOffer, onAnswer, onClose, onError}) {
             protocol: 'webrtc'
         });
         nodeRequested = true;
+        onNodeRequested();
     }
 
     return {
         connect,
         applyNode,
-        close() {
-            socket?.close();
-        },
+        close,
         sendDescription(description) {
             if (!nodeId) {
                 throw new Error("请先申请 node 节点");

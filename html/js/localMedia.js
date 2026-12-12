@@ -1,18 +1,11 @@
 import {createMediaSources} from "./mediaSources.js";
-import {selectedSimulatedVideoResolution, selectedSimulatedVideoFps, selectedMediaSource, loadDevices, selectedCameraId, selectedMicId, showLocalPreview, showPublishingState} from "./ui.js";
+import {selectedSimulatedVideoResolution, selectedSimulatedVideoFps, selectedMediaSource, selectedCameraId, selectedMicId, showLocalPreview, showPublishingState} from "./ui.js";
 
 /** 管理本地轨道；停止发布保留 transceiver，恢复时沿用它的 MID。 */
 export function createLocalMedia(peerConnection) {
     const transceivers = new Map();
     const mediaSources = createMediaSources();
     let closed = false;
-
-    async function init() {
-        // 模拟模式不申请设备权限；真实设备仅在明确点击发布后采集。
-        if (selectedMediaSource() === "device") {
-            await loadDevices();
-        }
-    }
 
     async function publish(kind, deviceId) {
         const connection = peerConnection.getConnection();
@@ -30,7 +23,7 @@ export function createLocalMedia(peerConnection) {
             let needsNegotiation = false;
             await peerConnection.updateMedia(async () => {
                 if (closed) {
-                    throw new Error("连接已关闭，请刷新页面重新连接");
+                    throw new Error("连接已关闭，请重新连接信令");
                 }
                 let transceiver = transceivers.get(kind);
                 if (!transceiver || transceiver.stopped) {
@@ -117,7 +110,7 @@ export function createLocalMedia(peerConnection) {
     }
 
     return {
-        init, close,
+        close,
         switchCamera: () => publish("video", selectedCameraId()),
         switchMic: () => publish("audio", selectedMicId()),
         stopCamera: () => stop("video"),

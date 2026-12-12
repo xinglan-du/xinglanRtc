@@ -9,9 +9,79 @@
 
 <body>
 <div class="demo-layout">
-<main>
-<h1>XinglanRtc 媒体联调</h1>
-<section class="source-controls">
+    <header class="meeting-header">
+        <h1>XinglanRtc <span>媒体联调</span></h1>
+        <span id="signalingState" role="status">信令未连接</span>
+        <p id="operationStatus" role="status"></p>
+    </header>
+
+    <aside class="audio-panel" aria-labelledby="remoteAudioTitle">
+        <h2 id="remoteAudioTitle">远端音频</h2>
+        <div id="remoteAudiosContainer"></div>
+    </aside>
+
+    <main class="meeting-stage" aria-label="会议画面">
+        <div class="video-stage">
+            <div id="remoteVideosContainer" aria-label="远端视频"></div>
+            <div class="video-wrapper local-preview">
+                <video id="localVideo" autoplay playsinline muted hidden></video>
+                <div class="video-placeholder">
+                    <span class="local-avatar" aria-hidden="true">我</span>
+                    <p>本地视频未开启</p>
+                </div>
+                <div class="ssrc-info">本地预览 · <span id="localSSRCInfo">Send SSRC: -</span></div>
+            </div>
+        </div>
+    </main>
+
+    <footer class="meeting-toolbar" aria-label="会议控制">
+        <div class="control-group">
+            <button id="connectButton" class="join-button">连接信令</button>
+            <button id="applyNodeButton" disabled>申请节点</button>
+            <button id="disconnectButton" class="leave-button" disabled>断开连接</button>
+        </div>
+        <div class="control-group">
+            <div class="media-control">
+                <div class="control-actions">
+                    <button id="switchCameraButton" data-media-action>发布 / 切换视频</button>
+                    <button id="stopCameraButton" data-media-action>停止视频</button>
+                </div>
+                <span id="videoPublishingState">视频：未发布</span>
+            </div>
+            <div class="media-control">
+                <div class="control-actions">
+                    <button id="switchMicButton" data-media-action>发布 / 切换音频</button>
+                    <button id="stopMicButton" data-media-action>停止音频</button>
+                </div>
+                <span id="audioPublishingState">音频：未发布</span>
+            </div>
+        </div>
+        <div class="control-group">
+            <button type="button" popovertarget="mediaSettingsPanel">媒体设置</button>
+            <button type="button" popovertarget="mediaInfoPanel">媒体信息</button>
+        </div>
+    </footer>
+</div>
+
+<aside id="mediaInfoPanel" class="floating-panel media-panel" popover aria-labelledby="mediaInfoTitle">
+    <header class="panel-heading">
+        <h2 id="mediaInfoTitle">实时媒体信息</h2>
+        <button type="button" popovertarget="mediaInfoPanel" popovertargetaction="hide">关闭</button>
+    </header>
+    <p id="mediaConnectionState">尚未建立连接</p>
+    <p id="mediaStatsUpdated" class="muted">每秒更新</p>
+    <div class="control-actions">
+        <button id="printSsrcButton">获取收发 SSRC</button>
+        <button id="printSdpButton">打印当前 SDP</button>
+    </div>
+    <div id="mediaDetails"><p class="muted">连接后显示轨道、协商参数及 RTP 收发统计。</p></div>
+</aside>
+
+<section id="mediaSettingsPanel" class="floating-panel source-controls" popover aria-labelledby="mediaSettingsTitle">
+    <header class="panel-heading">
+        <h2 id="mediaSettingsTitle">媒体设置</h2>
+        <button type="button" popovertarget="mediaSettingsPanel" popovertargetaction="hide">关闭</button>
+    </header>
 <div id="deviceSelectors" hidden>
     <div>
         <label for="cameraSelect">选择摄像头</label>
@@ -48,43 +118,10 @@
         <option value="120">120 fps</option>
         <option value="144">144 fps</option>
     </select>
-    <span class="muted">修改后点击“发布/切换/恢复摄像头”生效。实际分辨率和帧率受浏览器、协商结果、编码性能及后台节流影响。</span>
+    <span class="muted">修改后点击“发布 / 切换视频”生效。实际分辨率和帧率受浏览器、协商结果、编码性能及后台节流影响。</span>
 </div>
 <p id="mediaSourceHint" class="muted"></p>
 </section>
-<h2>本地视频</h2>
-<div class="video-wrapper">
-    <video id="localVideo" autoplay playsinline muted width="320" height="240"></video>
-    <div id="localSSRCInfo" class="ssrc-info">Send SSRC: -</div>
-</div>
-
-<h3>视频发布</h3>
-<button id="applyNodeButton">申请node节点</button>
-<button id="disconnectButton">断开连接</button>
-<button id="switchCameraButton" data-media-action>发布/切换/恢复摄像头</button>
-<button id="stopCameraButton" data-media-action>停止视频发布</button>
-<span id="videoPublishingState">视频：未发布</span>
-<button id="printSsrcButton">获取发送/接收 SSRC</button>
-<button id="printSdpButton">打印当前 SDP</button>
-<h3>音频发布</h3>
-<button id="switchMicButton" data-media-action>发布/切换/恢复麦克风</button>
-<button id="stopMicButton" data-media-action>停止音频发布</button>
-<span id="audioPublishingState">音频：未发布</span>
-<p id="operationStatus" role="status"></p>
-
-<h3>远端音频</h3>
-<div id="remoteAudiosContainer"></div>
-<h2>远端视频</h2>
-<div id="remoteVideosContainer"></div>
-
-</main>
-<aside class="media-panel" aria-label="实时媒体信息">
-    <h2>实时媒体信息</h2>
-    <p id="mediaConnectionState">尚未建立连接</p>
-    <p id="mediaStatsUpdated" class="muted">每秒更新</p>
-    <div id="mediaDetails"><p class="muted">连接后显示轨道、协商参数及 RTP 收发统计。</p></div>
-</aside>
-</div>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

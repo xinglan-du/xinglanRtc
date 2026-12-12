@@ -16,7 +16,6 @@ export function showRemoteTrack(event) {
         player.autoplay = true;
         if (kind === "video") {
             player.playsInline = true;
-            player.style.width = "300px";
         } else {
             player.controls = true;
         }
@@ -79,7 +78,9 @@ export function setMediaBusy(busy) {
 }
 
 export function showLocalPreview(stream) {
-    document.getElementById("localVideo").srcObject = stream;
+    const localVideo = document.getElementById("localVideo");
+    localVideo.srcObject = stream;
+    localVideo.hidden = !stream;
 }
 
 export function selectedCameraId() {

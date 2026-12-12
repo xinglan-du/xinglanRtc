@@ -7,6 +7,7 @@ export function createPeerConnection(sendDescription, onFatalError) {
     let pendingNegotiations = [];
     let activeNegotiations = [];
     let answerTimer;
+    let closed = false;
 
     // SDP 操作串行执行，但等待 Answer 的 Promise 不占用队列，允许应答正常进入。
     function enqueue(operation) {
@@ -23,15 +24,18 @@ export function createPeerConnection(sendDescription, onFatalError) {
     }
 
     function fail(error) {
-        rejectNegotiations(error);
-        pc?.close();
-        syncRemoteTracks([]);
+        if (closed) {
+            return;
+        }
+        close(error);
         onFatalError(error);
     }
 
-    function close() {
-        rejectNegotiations(new Error("WebRTC 连接已关闭，请刷新页面重新连接"));
+    function close(error = new Error("WebRTC 连接已关闭，请重新连接信令")) {
+        closed = true;
+        rejectNegotiations(error);
         if (pc) {
+            pc.ontrack = null;
             pc.close();
             syncRemoteTracks([]);
         }
@@ -45,11 +49,14 @@ export function createPeerConnection(sendDescription, onFatalError) {
         try {
             const offer = await pc.createOffer();
             await pc.setLocalDescription(offer);
+            if (closed) {
+                return;
+            }
             sendDescription({type: "offer", sdp: offer.sdp});
             // 没有协商轮次字段时，超时关闭连接，避免迟到 Answer 确认错误的一轮。
             answerTimer = setTimeout(() => {
-                console.error("等待协商 Answer 超时，请刷新页面重新连接");
-                fail(new Error("等待协商 Answer 超时，请刷新页面重新连接"));
+                console.error("等待协商 Answer 超时，请重新连接信令");
+                fail(new Error("等待协商 Answer 超时，请重新连接信令"));
             }, 30000);
         } catch (error) {
             fail(error);
@@ -57,7 +64,7 @@ export function createPeerConnection(sendDescription, onFatalError) {
         }
     }
 
-    async function init() {
+    function init() {
         pc = new RTCPeerConnection();
 
         // 处理 ICE candidate
@@ -93,6 +100,9 @@ export function createPeerConnection(sendDescription, onFatalError) {
             }
             try {
                 await pc.setRemoteDescription(new RTCSessionDescription(answer));
+                if (closed) {
+                    return;
+                }
                 clearTimeout(answerTimer);
                 syncRemoteTracks(pc.getTransceivers(), pc.remoteDescription);
                 activeNegotiations.splice(0).forEach(waiter => waiter.resolve());
@@ -106,6 +116,9 @@ export function createPeerConnection(sendDescription, onFatalError) {
 
     function setOffer(offer) {
         return enqueue(async () => {
+            if (closed) {
+                return;
+            }
             try {
                 if (pc.signalingState === "have-local-offer") {
                     // 服务端保留它的 Offer；浏览器回滚本轮，应用服务端 Offer 后再提交本地变化。
@@ -116,6 +129,9 @@ export function createPeerConnection(sendDescription, onFatalError) {
                 await pc.setRemoteDescription(new RTCSessionDescription(offer));
                 const answer = await pc.createAnswer();
                 await pc.setLocalDescription(answer);
+                if (closed) {
+                    return;
+                }
                 sendDescription({type: "answer", sdp: answer.sdp});
                 syncRemoteTracks(pc.getTransceivers(), pc.remoteDescription);
                 await flushNegotiation();
@@ -176,7 +192,7 @@ export function createPeerConnection(sendDescription, onFatalError) {
 
     function sendOffer() {
         if (!pc || pc.signalingState === "closed") {
-            return Promise.reject(new Error("WebRTC 连接已关闭，请刷新页面重新连接"));
+            return Promise.reject(new Error("WebRTC 连接已关闭，请重新连接信令"));
         }
         const result = new Promise((resolve, reject) => {
             pendingNegotiations.push({resolve, reject});

@@ -1,37 +1,190 @@
-:root { color-scheme: light; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #17304a; background: #f2f5f8; }
-* { box-sizing: border-box; }
-body { margin: 0; }
-.demo-layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 24px; max-width: 1800px; margin: auto; padding: 24px; align-items: start; }
-main { min-width: 0; background: white; border: 1px solid #dce4ed; border-radius: 12px; padding: 24px; }
-h1 { margin-top: 0; font-size: 26px; }
-h2 { font-size: 21px; }
-h3 { font-size: 16px; margin-top: 24px; }
-button, select { font: inherit; padding: 8px 10px; margin: 4px 4px 4px 0; border: 1px solid #b7c7d7; border-radius: 6px; background: white; color: inherit; max-width: 100%; }
-button { cursor: pointer; }
-button:hover { background: #edf4fc; }
-button:disabled, select:disabled { opacity: .5; cursor: default; }
-button:focus-visible, select:focus-visible { outline: 2px solid #2365a6; outline-offset: 2px; }
-.source-controls { background: #eef6ff; padding: 12px; border-radius: 8px; }
-.muted, .ssrc-info { color: #53697e; font-size: 13px; line-height: 1.6; }
-.video-wrapper { display: inline-block; margin: 6px; text-align: center; max-width: 100%; }
-video { max-width: 100%; height: auto; background: #122b44; border-radius: 8px; }
-.audio-wrapper { margin: 8px 0; }
-audio { max-width: 100%; }
-#operationStatus { color: #b42318; min-height: 24px; }
-.media-panel { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; background: #10283e; color: #e0edf8; border-radius: 12px; padding: 20px; font-size: 13px; overflow-wrap: anywhere; }
-.media-panel h2 { margin-top: 0; }
-.media-panel h3 { color: #9cc9f0; margin-bottom: 10px; }
-.media-panel .muted { color: #b2c6d7; }
-.track-card { padding: 10px 12px; margin: 8px 0; border: 1px solid #35516a; border-radius: 8px; line-height: 1.8; font-variant-numeric: tabular-nums; }
-.track-card strong { color: #8ce4c4; }
-@media (max-width: 980px) {
-    .demo-layout { grid-template-columns: minmax(0, 1fr); padding: 12px; }
-    .media-panel { position: static; max-height: none; }
-    main { padding: 16px; }
+:root {
+    color-scheme: dark;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #eef2ff;
+    background: #10131c;
+    --muted: #aab5ca;
+    --line: #343e52;
 }
-
-.track-details { margin-top: 20px; }
-.track-details summary { cursor: pointer; font-weight: 600; color: #9cc9f0; padding: 8px 0; }
-
-#simulatedVideoFps { width: 110px; font: inherit; padding: 8px 10px; margin: 4px; border: 1px solid #b7c7d7; border-radius: 6px; color: inherit; }
-#simulatedVideoFps:focus-visible { outline: 2px solid #2365a6; outline-offset: 2px; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; }
+.demo-layout {
+    height: 100vh;
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.meeting-header, .meeting-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 18px;
+    padding: 12px 20px;
+    background: #191f2c;
+}
+.meeting-header { grid-row: 1; border-bottom: 1px solid var(--line); }
+.meeting-header h1 { margin: 0; font-size: 17px; }
+.meeting-header h1 span { color: var(--muted); font-weight: 500; margin-left: 6px; }
+#signalingState { color: var(--muted); font-size: 13px; }
+#operationStatus { margin: 0; color: #ffc1b5; font-size: 13px; overflow-wrap: anywhere; }
+#operationStatus:empty { display: none; }
+.meeting-stage {
+    min-width: 0;
+    min-height: 0;
+    display: grid;
+    grid-row: 3;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+}
+.video-stage {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    display: grid;
+    border: 1px solid #262e40;
+    border-radius: 14px;
+    background: #0b0e16;
+}
+#remoteVideosContainer:empty { display: none; }
+#remoteVideosContainer {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    grid-auto-rows: minmax(min(100%, 200px), 1fr);
+    gap: 8px;
+    min-height: 0;
+    overflow: auto;
+}
+.video-wrapper {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    max-width: 100%;
+    display: grid;
+    overflow: hidden;
+    border-radius: 10px;
+    background: #111726;
+}
+.video-wrapper video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.video-wrapper .ssrc-info {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    padding: 4px 8px;
+    max-width: calc(100% - 16px);
+    overflow-wrap: anywhere;
+    border-radius: 6px;
+    background: #0b0e16e8;
+    color: #e3eaff;
+    font-size: 12px;
+}
+.video-stage:has(#remoteVideosContainer > .video-wrapper) .local-preview {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    width: clamp(128px, 20%, 260px);
+    aspect-ratio: 16 / 9;
+    border: 1px solid var(--line);
+}
+.video-placeholder { display: grid; place-content: center; justify-items: center; color: var(--muted); }
+.video-placeholder p { margin: 10px 0 0; font-size: 13px; }
+.local-avatar {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: #283b60;
+    color: #e0eaff;
+    font-weight: 600;
+}
+.local-preview:has(video:not([hidden])) .video-placeholder,
+.video-stage:has(#remoteVideosContainer > .video-wrapper) .local-preview:has(video[hidden]) { display: none; }
+.audio-panel {
+    grid-row: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 6px 20px;
+    border-bottom: 1px solid var(--line);
+    background: #191f2c;
+}
+.audio-panel:has(#remoteAudiosContainer:empty) { display: none; }
+.audio-panel h2 { flex: none; margin: 0; font-size: 13px; }
+#remoteAudiosContainer { display: flex; gap: 8px; min-width: 0; overflow-x: auto; }
+.audio-wrapper { flex: none; }
+.audio-wrapper audio { display: block; width: 240px; height: 36px; }
+.meeting-toolbar {
+    grid-row: 4;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+    max-height: 42dvh;
+    overflow: auto;
+}
+.control-group, .control-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.media-control { display: grid; gap: 4px; }
+.media-control span { font-size: 12px; color: var(--muted); }
+button, select {
+    font: inherit;
+    font-size: 13px;
+    padding: 8px 10px;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #242d40;
+    color: inherit;
+}
+button { cursor: pointer; }
+button:hover { background: #35435f; }
+button:disabled, select:disabled { opacity: .5; cursor: default; }
+button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #8bb9ff; outline-offset: 2px; }
+.join-button { background: #244f84; }
+.leave-button { background: #572935; border-color: #80414d; }
+.floating-panel {
+    position: fixed;
+    inset: 66px 16px auto auto;
+    margin: 0;
+    width: min(420px, calc(100vw - 32px));
+    max-height: min(66dvh, calc(100dvh - 82px));
+    overflow: auto;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #1a2232;
+    color: #eef2ff;
+    box-shadow: 0 14px 38px #0008;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+.panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.panel-heading h2 { margin: 0; font-size: 17px; }
+.media-panel h3 { color: #aac9ff; font-size: 15px; }
+.muted { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.source-controls select { margin: 5px 0; }
+#deviceSelectors { margin-top: 8px; }
+#simulatedVideoSettings select { margin-right: 8px; }
+#simulatedVideoSettings .muted { display: block; }
+.track-card {
+    padding: 10px 12px;
+    margin: 8px 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    line-height: 1.7;
+    font-variant-numeric: tabular-nums;
+}
+.track-card strong { color: #91dfc8; }
+.track-details { margin-top: 12px; }
+.track-details summary { cursor: pointer; color: #aac9ff; padding: 8px 0; }
+@media (max-width: 720px) {
+    .meeting-header, .meeting-toolbar { padding: 8px 10px; gap: 8px; }
+    .meeting-stage { padding: 6px; }
+    .audio-panel { padding: 8px; }
+    .floating-panel { inset: 52px 8px auto auto; width: min(420px, calc(100vw - 16px)); max-height: 52dvh; }
+}

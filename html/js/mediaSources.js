@@ -27,7 +27,7 @@ export function createMediaSources() {
 
     async function acquire(kind, source, deviceId, frameRate, resolutionKey) {
         if (closed) {
-            throw new Error("媒体源已关闭，请刷新页面重新连接");
+            throw new Error("媒体源已关闭，请重新连接信令");
         }
         let stream;
         let dispose = () => {};
@@ -105,7 +105,7 @@ export function createMediaSources() {
         // 关闭可能发生在设备授权或 AudioContext.resume 等待期间。
         if (closed) {
             release(track);
-            throw new Error("媒体源已关闭，请刷新页面重新连接");
+            throw new Error("媒体源已关闭，请重新连接信令");
         }
         return stream;
     }
