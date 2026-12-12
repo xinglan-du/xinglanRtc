@@ -1,3 +1,5 @@
+import {SIMULATED_VIDEO_FRAME_RATES, SIMULATED_VIDEO_RESOLUTIONS} from "./mediaSources.js";
+
 /** 页面设备选择、本地预览和远端播放器。 */
 export function showRemoteTrack(event) {
     const track = event.track;
@@ -141,4 +143,42 @@ export function showRemoteSsrc(trackId, ssrc) {
     if (wrapper) {
         wrapper.querySelector(".ssrc-info").innerText = `Recv SSRC: ${ssrc}`;
     }
+}
+
+/** 返回下一次发布或替换所使用的媒体源。 */
+export function selectedMediaSource() {
+    return document.getElementById("mediaSourceSelect").value;
+}
+
+/** 更新媒体源提示；切换选择不会自动中断正在发布的轨道。 */
+export async function updateMediaSource() {
+    const simulated = selectedMediaSource() === "simulated";
+    document.getElementById("deviceSelectors").hidden = simulated;
+    document.getElementById("simulatedVideoSettings").hidden = !simulated;
+    document.getElementById("cameraSelect").disabled = simulated;
+    document.getElementById("micSelect").disabled = simulated;
+    document.getElementById("mediaSourceHint").textContent = simulated
+        ? "模拟视频 + 440 Hz 合成音，不采集真实设备。选择后点击发布或切换按钮生效。"
+        : "点击发布后申请对应设备权限。选择后点击发布或切换按钮生效。";
+    if (!simulated) {
+        await loadDevices();
+    }
+}
+
+/** 读取模拟视频下拉框的目标帧率，仅接受已支持的档位。 */
+export function selectedSimulatedVideoFps() {
+    const frameRate = Number(document.getElementById("simulatedVideoFps").value);
+    if (!SIMULATED_VIDEO_FRAME_RATES.includes(frameRate)) {
+        throw new Error("请选择支持的模拟视频帧率档位");
+    }
+    return frameRate;
+}
+
+/** 读取模拟视频分辨率档位，避免无效设置进入采集流程。 */
+export function selectedSimulatedVideoResolution() {
+    const resolutionKey = document.getElementById("simulatedVideoResolution").value;
+    if (!Object.hasOwn(SIMULATED_VIDEO_RESOLUTIONS, resolutionKey)) {
+        throw new Error("请选择支持的模拟视频分辨率档位");
+    }
+    return resolutionKey;
 }

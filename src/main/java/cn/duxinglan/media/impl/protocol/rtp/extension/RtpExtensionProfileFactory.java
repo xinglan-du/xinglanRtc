@@ -13,21 +13,23 @@
   */
  package cn.duxinglan.media.impl.protocol.rtp.extension;
 
-
  import cn.duxinglan.media.impl.context.OutboundMediaContext;
 
+ /** 创建基于媒体行协商结果的 RTP 扩展格式选择器。 */
  public class RtpExtensionProfileFactory {
 
+     /** 工具类不允许实例化。 */
      private RtpExtensionProfileFactory() {
      }
 
-     public static RtpExtensionProfileSelector create(OutboundMediaContext outboundMediaContext, OutboundMediaContext.OutboundMediaLineContext mediaLineContext) {
-
-         boolean extMapAllowMixed = outboundMediaContext.isExtMapAllowMixed();
-         //TODO 这里需要根据sdp交互和媒体行的配置来决定是否允许混合扩展映射 我这里先默认携带后续有更新再做处理
-
-
-//         return new DefaultRtpExtensionProfileSelector();
-         return new MixedProfileSelector();
+     /**
+      * 创建动态读取当前协商结果的选择器，避免缓存旧 Answer。
+      * @param outboundMediaContext 所属下行传输上下文
+      * @param mediaLineContext 当前下行媒体行
+      * @return 扩展格式选择器
+      */
+     public static RtpExtensionProfileSelector create(OutboundMediaContext outboundMediaContext,
+             OutboundMediaContext.OutboundMediaLineContext mediaLineContext) {
+         return new NegotiatedRtpExtensionProfileSelector(mediaLineContext);
      }
  }

@@ -20,7 +20,6 @@
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import org.jspecify.annotations.NonNull;
  import org.jspecify.annotations.Nullable;
-
  import java.util.Map;
 
  /** 管理本会话下行媒体行及其已确认的发送参数。 */
@@ -71,6 +70,18 @@
      public interface OutboundMediaLineContext extends MediaLineContext {
 
          MediaLineInfo.Info getSendInfo();
+
+         /**
+          * 根据当前媒体行的协商 ID 和扩展数据约束判断固定编码格式。
+          * @return 是否需要固定使用 two-byte 格式
+          */
+         boolean requiresTwoByteExtensions();
+
+         /**
+          * 查询当前媒体行经双方协商确认的混合扩展格式能力。
+          * @return 是否允许混用 one-byte 与 two-byte 格式
+          */
+         boolean isExtMapAllowMixed();
 
          /**
           * 检查源载荷是否符合已经确认的下行格式；未收到 Answer 时返回 false。

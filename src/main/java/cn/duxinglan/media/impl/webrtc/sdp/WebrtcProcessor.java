@@ -13,6 +13,7 @@
   */
  package cn.duxinglan.media.impl.webrtc.sdp;
 
+ import java.nio.charset.StandardCharsets;
  import cn.duxinglan.media.impl.context.InboundMediaContext;
  import cn.duxinglan.media.impl.context.MediaContext;
  import cn.duxinglan.media.impl.context.OutboundMediaContext;
@@ -43,7 +44,6 @@
  import lombok.extern.slf4j.Slf4j;
  import org.jspecify.annotations.NonNull;
  import org.jspecify.annotations.Nullable;
-
  import java.util.*;
  import java.util.concurrent.atomic.AtomicInteger;
  import java.util.stream.Collectors;
@@ -120,9 +120,11 @@
 
      private List<RtpPayload> audioRtpPayloads = new ArrayList<>();
 
-     private final AtomicInteger videoExtIndex = new AtomicInteger(1);
+     /** 默认 RTP 扩展 ID 的递增分配器，初始值为 1，音视频共用。 */
+     private final AtomicInteger defaultExtensionIdIndex = new AtomicInteger(1);
 
-     private Map<Integer, ExtensionType> videoExtMaps = new HashMap<>();
+     /** 默认 RTP 扩展 ID 到类型的映射，按各扩展适用的媒体类型配置到媒体行。 */
+     private Map<Integer, ExtensionType> defaultExtensionTypes = new HashMap<>();
 
      /** 当前 Offer/Answer 阶段，只在所属会话执行器中修改。 */
      private NegotiationState negotiationState = NegotiationState.STABLE;
@@ -168,7 +170,7 @@
          this.localIceInfo = new LocalIceInfo();
          this.localOrigin = WebrtcSdpDefault.defaultOrigin("-", CacheModel.getLocalAddress());
          initRtpPayloads();
-         initExtMap();
+         initDefaultExtensions();
 
 
          //默认offer有一个空的数据 用于交换数据
@@ -183,24 +185,12 @@
      }
 
      /**
-      * 初始化扩展映射配置。
-      * <p>
-      * 此方法用于配置特定的 RTP 头扩展，以支持 WebRTC 会话中所需的功能扩展。
-      * 当前实现中，将传输时间偏移扩展类型（`TRANSMISSION_TIME_OFFSET_EXTENSION`）映射到视频扩展映射列表。
-      * <p>
-      * 功能描述：
-      * - 创建或更新扩展映射，自动分配唯一的索引值。
-      * - 配置 `ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION` 的扩展参数到 `videoExtMaps` 中。
-      * <p>
-      * 注意事项：
-      * - 此方法假定扩展索引是线程安全的，利用 `AtomicInteger` 自增方式确保索引值不重复。
-      * - 需要确保扩展映射的配置结果满足 WebRTC SDP 协议的约束。
-      * <p>
-      * 设计用途：
-      * - 此方法通常在会话初始化或扩展配置的过程中调用，用于完成视频扩展参数的预配置。
+      * 初始化音视频共用的默认 RTP 扩展表，媒体适用范围由扩展类型定义。
       */
-     private void initExtMap() {
-         videoExtMaps.put(videoExtIndex.getAndIncrement(), ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION);
+     private void initDefaultExtensions() {
+         // 保持既有编号：视频 toffset 使用 ID 1，音视频通用 MID 使用 ID 2。
+         defaultExtensionTypes.put(defaultExtensionIdIndex.getAndIncrement(), ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION);
+         defaultExtensionTypes.put(defaultExtensionIdIndex.getAndIncrement(), ExtensionType.MID);
      }
 
      /**
@@ -277,7 +267,7 @@
      private SessionDescription createLocalSessionDescription() throws Exception {
          SessionDescription offer = new SessionDescription();
          offer.setVersion(WebrtcSdpDefault.defaultVersion());
-         // RFC 3264 §8：同一会话复用 session-id，描述变化时递增版本。
+         // RFC 3264 第 8 节：同一会话复用 session-id，描述变化时递增版本。
          offer.setOrigin(new Origin(localOrigin.username(), localOrigin.sessionId(), localDescriptionVersion.incrementAndGet(),
                  localOrigin.networkType(), localOrigin.addressType(), localOrigin.unicastAddress()));
          offer.setSessionName(WebrtcSdpDefault.defaultSessionName(null));
@@ -298,7 +288,7 @@
      }
 
      /**
-      * 生成当前轨道的媒体描述，停用轨道保留 MID 和媒体行位置。
+      * 生成当前轨道的媒体描述，统一按适用媒体类型添加扩展，停用轨道保留 MID 和媒体行位置。
       * @param mediaLineInfo 当前轨道
       * @return 本地媒体行
       * @throws Exception 媒体参数生成失败时抛出
@@ -323,20 +313,29 @@
              for (RtpPayload videoRtpPayload : videoRtpPayloads) {
                  mediaDescription.addRtpPayload(videoRtpPayload);
              }
-             for (Extension extMap : mediaLineInfo.getExtensions()) {
-                 if (extMap.mediaInfoType() == MediaInfoType.VIDEO) {
-                     mediaDescription.addExtMap(new ExtMap(extMap.extensionId(), extMap.value().getValue()));
-                 }
-             }
          }
 
          if (mediaLineInfo.getMediaInfoType() == MediaInfoType.AUDIO) {
              for (RtpPayload audioRtpPayload : audioRtpPayloads) {
                  mediaDescription.addRtpPayload(audioRtpPayload);
-
              }
          }
 
+         // 未限定媒体类型的扩展适用于音视频，其余只加入匹配的媒体行。
+         for (Extension extension : mediaLineInfo.getExtensions()) {
+             if (extension.mediaInfoType() == null
+                     || extension.mediaInfoType() == mediaLineInfo.getMediaInfoType()) {
+                 mediaDescription.addExtMap(new ExtMap(extension.extensionId(), extension.value().getValue()));
+             }
+         }
+
+         // 已有发布轨道沿用已协商能力；新增订阅不能给其他媒体行重新加入默认 PT。
+         if (mediaLineInfo.isReadOnly() && mediaLineInfo.getReadInfo() != null) {
+             Map<Integer, RtpPayload> inboundPayloads = mediaLineInfo.getReadInfo().getRtpPayloads();
+             Map<Integer, RtpPayload> supported = mediaDescription.getRtpPayloads();
+             supported.entrySet().removeIf(entry -> !entry.getValue().hasSameFormat(inboundPayloads.get(entry.getKey())));
+             supported.replaceAll((pt, payload) -> intersectFeedback(payload, inboundPayloads.get(pt)));
+         }
 
          if (mediaLineInfo.getSendInfo() != null) {
              MediaLineInfo.Info sendInfo = mediaLineInfo.getSendInfo();
@@ -366,21 +365,31 @@
          return mid;
      }
 
+     /**
+      * 登记本地媒体行，并按适用媒体类型配置默认扩展。
+      * @param mediaLineInfo 待登记的媒体行
+      */
      private void addWebrtcSenderProcessor(MediaLineInfo mediaLineInfo) {
          if (!mediaLineInfoMap.containsKey(mediaLineInfo.getMid())) {
 
-             MediaInfoType mediaInfoType = mediaLineInfo.getMediaInfoType();
-             if (mediaInfoType == MediaInfoType.VIDEO) {
-                 for (Map.Entry<Integer, ExtensionType> integerExtensionTypeEntry : videoExtMaps.entrySet()) {
-                     mediaLineInfo.addExtension(new Extension(integerExtensionTypeEntry.getKey(), integerExtensionTypeEntry.getValue(), integerExtensionTypeEntry.getValue().getInfoType()));
-                 }
-             } else {
-                 //TODO 如果是音频需要处理音频逻辑
-             }
-
-
+             addDefaultExtensions(mediaLineInfo);
              log.debug("添加一个sdp行");
              mediaLineInfoMap.put(mediaLineInfo.getMid(), mediaLineInfo);
+         }
+     }
+
+     /**
+      * 将默认表中通用或媒体类型匹配的扩展配置到当前媒体行。
+      * @param mediaLineInfo 待配置扩展的媒体行
+      */
+     private void addDefaultExtensions(MediaLineInfo mediaLineInfo) {
+         for (Map.Entry<Integer, ExtensionType> entry : defaultExtensionTypes.entrySet()) {
+             ExtensionType extensionType = entry.getValue();
+             MediaInfoType applicableMediaType = extensionType.getInfoType();
+             // 通用扩展沿用同一个 ID，保证 BUNDLE 内音视频的 MID 编号一致。
+             if (extensionType.supportsMediaType(mediaLineInfo.getMediaInfoType())) {
+                 mediaLineInfo.addExtension(new Extension(entry.getKey(), extensionType, applicableMediaType));
+             }
          }
      }
 
@@ -413,8 +422,13 @@
          readInfo.setSsrcMap(new LinkedHashMap<>(reuseSsrc ? previousInfo.getSsrcMap() : remote.getSsrcMap()));
          readInfo.setRtpPayloads(new LinkedHashMap<>(remote.getRtpPayloads()));
          readInfo.setSsrcGroups(new ArrayList<>(reuseSsrc ? previousInfo.getSsrcGroups() : remote.getSsrcGroups()));
-         remote.getExtMap().forEach((id, extMap) -> ExtensionType.forValue(extMap.value())
-                 .ifPresent(type -> line.getReceiveExtensionManager().put(new Extension(id, type, line.getMediaInfoType()))));
+         // 按媒体行的有效方向和适用类型登记可接收扩展。
+         for (ExtMap extension : remote.getExtMap().values()) {
+             if (extension.allowsSending(remote.getMediaDirection())) {
+                 resolveRemoteExtensionType(extension, line.getMediaInfoType()).ifPresent(type ->
+                         line.getReceiveExtensionManager().put(new Extension(extension.key(), type, line.getMediaInfoType())));
+             }
+         }
          line.setReadInfo(readInfo);
      }
 
@@ -480,6 +494,20 @@
      }
 
      /**
+      * 查找当前媒体行支持的远端扩展类型。
+      * @param extension 远端声明的扩展映射
+      * @param mediaInfoType 当前媒体行类型
+      * @return 已实现且适用于该媒体行的扩展类型
+      */
+     private static Optional<ExtensionType> resolveRemoteExtensionType(ExtMap extension, MediaInfoType mediaInfoType) {
+         // 当前已实现的扩展无需附加参数，未知参数不纳入协商。
+         if (!extension.attributes().isEmpty()) {
+             return Optional.empty();
+         }
+         return ExtensionType.forValue(extension.value()).filter(type -> type.supportsMediaType(mediaInfoType));
+     }
+
+     /**
       * 为暂存轨道生成与远端 Offer 对应的 Answer，限制方向和格式。
       * @param remote 已校验的远端 Offer
       * @return 与 Offer 同序且不包含额外媒体行的本地 Answer
@@ -487,9 +515,11 @@
       */
      private SessionDescription createAnswer(SessionDescription remote) throws Exception {
          SessionDescription answer = createLocalSessionDescription();
+         answer.setExtMapAllowMixed(new ExtMapAllowMixed(remote.getExtMapAllowMixed() != null
+                 && remote.getExtMapAllowMixed().value()));
          Map<String, MediaDescription> descriptions = new LinkedHashMap<>();
          answer.getMediaDescriptions().forEach(line -> descriptions.put(line.getMId().id(), line));
-         // RFC 3264 §6：Answer 只包含本轮 Offer 的媒体行，并保持相同顺序。
+         // RFC 3264 第 6 节：Answer 只包含本轮 Offer 的媒体行，并保持相同顺序。
          answer.setMediaDescriptions(remote.getMediaDescriptions().stream()
                  .map(line -> descriptions.get(line.getMId().id())).toList());
          answer.getBundle().getMid().retainAll(remote.getMediaDescriptions().stream()
@@ -505,6 +535,21 @@
              accepted.setMediaDirection(new MediaDirection(send
                      ? (receive ? MediaDirectionType.SENDRECV : MediaDirectionType.SENDONLY)
                      : (receive ? MediaDirectionType.RECVONLY : MediaDirectionType.INACTIVE)));
+             // RFC 8285 第 7 节：应答沿用 Offer 的 ID，并从本地视角反转扩展方向。
+             accepted.setExtMapAllowMixed(offered.isExtMapAllowMixed());
+             accepted.getExtMap().clear();
+             for (ExtMap extension : offered.getExtMap().values()) {
+                 if (resolveRemoteExtensionType(extension, offered.getInfo().type()).isEmpty()) {
+                     continue;
+                 }
+                 boolean extensionSend = send && extension.allowsReceiving(offered.getMediaDirection());
+                 boolean extensionReceive = receive && extension.allowsSending(offered.getMediaDirection());
+                 if (extensionSend || extensionReceive) {
+                     accepted.addExtMap(new ExtMap(extension.key(), extension.value(), extensionSend
+                             ? (extensionReceive ? MediaDirectionType.SENDRECV : MediaDirectionType.SENDONLY)
+                             : MediaDirectionType.RECVONLY, ""));
+                 }
+             }
              // Answer 不引入对端未提供的 PT，沿用对端实际提供的格式参数。
              accepted.getRtpPayloads().entrySet().removeIf(entry -> {
                  RtpPayload source = offered.getRtpPayloads().get(entry.getKey());
@@ -518,7 +563,8 @@
                  log.warn("远端媒体行没有当前统一PT表支持的格式，mid:{}", offered.getMId().id());
                  throw new IllegalArgumentException("媒体行没有可协商的格式");
              }
-             accepted.getRtpPayloads().replaceAll((pt, payload) -> offered.getRtpPayloads().get(pt));
+             // 保留本地与远端反馈交集，不能在生成 Answer 后重新恢复远端全部能力。
+             accepted.getRtpPayloads().replaceAll((pt, payload) -> intersectFeedback(payload, offered.getRtpPayloads().get(pt)));
              MediaLineInfo negotiated = mediaLineInfoMap.get(offered.getMId().id());
              if (negotiated.getReadInfo() != null) {
                  negotiated.getReadInfo().setRtpPayloads(new LinkedHashMap<>(accepted.getRtpPayloads()));
@@ -530,6 +576,23 @@
              }
          }
          return answer;
+     }
+
+     /**
+      * 复制远端格式并仅保留双方支持的 RTCP 反馈，避免修改共享默认表或上一轮快照。
+      * @param local 本地支持的格式及反馈
+      * @param remote 远端协商的同一格式
+      * @return 独立的载荷协商结果
+      */
+     private static RtpPayload intersectFeedback(RtpPayload local, RtpPayload remote) {
+         RtpPayload negotiated = CacheModel.getObjectMapper().convertValue(remote, RtpPayload.class);
+         Set<RtcpFeedback> feedback = new LinkedHashSet<>();
+         if (local.getRtcpFeedbacks() != null && remote.getRtcpFeedbacks() != null) {
+             feedback.addAll(remote.getRtcpFeedbacks());
+             feedback.retainAll(local.getRtcpFeedbacks());
+         }
+         negotiated.setRtcpFeedbacks(feedback.isEmpty() ? null : feedback);
+         return negotiated;
      }
 
      /**
@@ -560,6 +623,7 @@
          previous.forEach((mid, line) -> {
              MediaLineInfo copy = new MediaLineInfo(line.getMediaInfoType(), mid, line.isSendOnly(), line.isReadOnly());
              copy.setRejected(line.isRejected());
+             copy.setExtMapAllowMixed(line.isExtMapAllowMixed());
              copy.setSendInfo(line.getSendInfo());
              copy.setReadInfo(line.getReadInfo());
              copy.setAcceptedSendPayloads(line.getAcceptedSendPayloads());
@@ -591,10 +655,31 @@
                  throw new IllegalArgumentException("媒体行MID必须唯一且非空");
              }
              String mid = line.getMId().id();
+             if (mid.getBytes(StandardCharsets.UTF_8).length > 255) {
+                 log.warn("远端 SDP MID 超过扩展字段可表示长度");
+                 throw new IllegalArgumentException("MID 的 UTF-8 长度不能超过 255 字节");
+             }
+             Set<String> extensionUris = new HashSet<>();
+             for (ExtMap extension : line.getExtMap().values()) {
+                 if (!extensionUris.add(extension.value() + " " + extension.attributes())) {
+                     log.warn("远端 SDP 重复声明扩展 URI，mid:{}", mid);
+                     throw new IllegalArgumentException("同一媒体行不能重复声明相同扩展");
+                 }
+             }
              mids.add(mid);
              if (type == RTCSdpType.ANSWER && mids.size() <= localSessionDescription.getMediaDescriptions().size()) {
                  MediaDescription offered = localSessionDescription.getMediaDescriptions().get(mids.size() - 1);
                  validateAnswerDirection(offered, line);
+                 for (ExtMap extension : line.getExtMap().values()) {
+                     ExtMap local = offered.getExtMap().get(extension.key());
+                     if (local == null || !local.value().equals(extension.value())
+                             || !local.attributes().equals(extension.attributes())
+                             || (extension.allowsSending(line.getMediaDirection()) && !local.allowsReceiving(offered.getMediaDirection()))
+                             || (extension.allowsReceiving(line.getMediaDirection()) && !local.allowsSending(offered.getMediaDirection()))) {
+                         log.warn("Answer 扩展超出 Offer 范围，mid:{}, id:{}", mid, extension.key());
+                         throw new IllegalArgumentException("Answer 扩展必须符合 Offer 的 ID、URI、参数和方向");
+                     }
+                 }
              }
              MediaLineInfo previous = mediaLineInfoMap.get(mid);
              if (previous != null && previous.getMediaInfoType() != line.getInfo().type()) {
@@ -666,6 +751,17 @@
      }
 
      /**
+      * 合并会话级与媒体级的混合扩展格式声明。
+      * @param session 所属 SDP
+      * @param media 媒体行
+      * @return 任一层级明确声明时为 true
+      */
+     private static boolean allowsMixed(SessionDescription session, MediaDescription media) {
+         return media.isExtMapAllowMixed()
+                 || (session.getExtMapAllowMixed() != null && session.getExtMapAllowMixed().value());
+     }
+
+     /**
       * 按本轮本地 Offer 和远端 Answer 更新下行发送范围。
       * @param answer 已解析的远端应答
       */
@@ -682,6 +778,7 @@
              // 整体替换确认结果，避免被拒绝或删除的格式、扩展在重新协商后残留。
              line.setAcceptedSendPayloads(Map.of());
              line.setAcceptedSendExtensions(new ExtensionManager());
+             line.setExtMapAllowMixed(false);
              for (MediaDescription remote : answer.getMediaDescriptions()) {
                  if (!offered.getMId().id().equals(remote.getMId().id())) {
                      continue;
@@ -696,6 +793,7 @@
                      log.debug("下行媒体行未获准发送，mid:{}", line.getMid());
                      break;
                  }
+                 line.setExtMapAllowMixed(allowsMixed(localSessionDescription, offered) && allowsMixed(answer, remote));
                  Map<Integer, RtpPayload> accepted = new LinkedHashMap<>();
                  remote.getRtpPayloads().forEach((pt, payload) -> {
                      // Answer 不能引入本轮 Offer 未提供的 PT。
@@ -709,10 +807,12 @@
                  });
                  line.setAcceptedSendPayloads(Map.copyOf(accepted));
                  remote.getExtMap().forEach((id, extension) -> {
-                     // 当前仅支持默认 Offer 的单字节扩展，未知 URI 和未提供的 ID 不透传。
+                     // Answer 仅确认本轮提供且允许下行发送的 URI、ID 与方向。
                      ExtMap local = offered.getExtMap().get(id);
-                     if (id >= 1 && id <= 14 && local != null && local.value().equals(extension.value())) {
-                         ExtensionType.forValue(extension.value()).ifPresent(type ->
+                     if (id >= 1 && id <= 255 && local != null && local.value().equals(extension.value())
+                             && local.allowsSending(offered.getMediaDirection()) && extension.allowsReceiving(remote.getMediaDirection())
+                             && local.attributes().equals(extension.attributes())) {
+                         resolveRemoteExtensionType(extension, line.getMediaInfoType()).ifPresent(type ->
                                  line.getAcceptedSendExtensions().put(new Extension(id, type, line.getMediaInfoType())));
                      }
                  });
@@ -778,7 +878,7 @@
              sb.append(String.format("a=group:BUNDLE %s", String.join(" ", bundle.getMid()))).append("\r\n");
          }
          ExtMapAllowMixed extMapAllowMixed = offer.getExtMapAllowMixed();
-         if (extMapAllowMixed.value()) {
+         if (extMapAllowMixed != null && extMapAllowMixed.value()) {
              sb.append("a=extmap-allow-mixed").append("\r\n");
          }
          MSid mSid = offer.getMSid();
@@ -812,8 +912,19 @@
              sb.append(String.format("a=setup:%s", mediaVideoDescription.getSetup().type().value)).append("\r\n");
              sb.append(String.format("a=mid:%s", mediaVideoDescription.getMId().id())).append("\r\n");
 
+             if (mediaVideoDescription.isExtMapAllowMixed()) {
+                 sb.append("a=extmap-allow-mixed\r\n");
+             }
              mediaVideoDescription.getExtMap().forEach((key, value) -> {
-                 sb.append(String.format("a=extmap:%s %s", key, value.value())).append("\r\n");
+                 sb.append("a=extmap:").append(key);
+                 if (value.direction() != null) {
+                     sb.append("/").append(value.direction().value);
+                 }
+                 sb.append(" ").append(value.value());
+                 if (!value.attributes().isEmpty()) {
+                     sb.append(" ").append(value.attributes());
+                 }
+                 sb.append("\r\n");
              });
 
 
@@ -961,18 +1072,18 @@
 
      public class WebrtcSDPOutboundMediaContext implements OutboundMediaContext {
 
+         /**
+          * 创建订阅媒体行，按适用媒体类型配置默认扩展并请求协商。
+          * @param mediaInfoType 订阅媒体类型
+          * @param info 下行 SSRC 和载荷参数
+          * @return 新建媒体行的 MID
+          */
          @Override
          public @NonNull String addSendMediaLineInfo(MediaInfoType mediaInfoType, MediaLineInfo.Info info) {
              MediaLineInfo mediaLineInfo;
              synchronized (lock) {
                  mediaLineInfo = new MediaLineInfo(mediaInfoType, getMid(), true, false);
-                 if (mediaInfoType == MediaInfoType.VIDEO) {
-                     for (Map.Entry<Integer, ExtensionType> integerExtensionTypeEntry : videoExtMaps.entrySet()) {
-                         mediaLineInfo.addExtension(new Extension(integerExtensionTypeEntry.getKey(), integerExtensionTypeEntry.getValue(), integerExtensionTypeEntry.getValue().getInfoType()));
-                     }
-                 } else {
-                     //TODO 如果是音频需要处理音频逻辑
-                 }
+                 addDefaultExtensions(mediaLineInfo);
 
                  mediaLineInfo.setSendInfo(info);
                  mediaLineInfoMap.put(mediaLineInfo.getMid(), mediaLineInfo);
@@ -1040,9 +1151,9 @@
              return mediaLineInfoMap.get(mid).getOutboundContext();
          }
 
+         /** @return 本地 Offer 声明的混合扩展格式能力；实际发送读取媒体行的确认结果 */
          @Override
          public boolean isExtMapAllowMixed() {
-             //TODO 这个参数应该根据sdp交互进行变化的 我这里先默认必须携带
              return extMapAllowMixed.value();
          }
      }

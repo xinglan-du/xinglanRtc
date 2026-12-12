@@ -13,13 +13,14 @@
   */
  package cn.duxinglan.media.impl.webrtc.producer;
 
-
  import cn.duxinglan.media.core.producer.Producer;
  import cn.duxinglan.media.core.MediaSession;
  import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.core.stream.MediaSink;
  import cn.duxinglan.media.impl.context.InboundMediaContext;
  import cn.duxinglan.media.impl.data.ExtensionData;
+ import cn.duxinglan.media.impl.webrtc.extension.InboundRtpHeaderExtensionResult;
+ import cn.duxinglan.media.impl.webrtc.extension.RtpHeaderExtensionRegistry;
  import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.*;
  import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
@@ -33,8 +34,6 @@
  import cn.duxinglan.sdp.entity.rtp.PayloadRole;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import lombok.extern.slf4j.Slf4j;
-
- import java.util.ArrayList;
  import java.util.List;
  import java.util.Map;
  import java.util.Optional;
@@ -49,6 +48,9 @@
   */
  @Slf4j
  public class WebrtcProducer implements Producer {
+
+     /** 无会话状态的扩展注册表，负责入站扩展校验和类型化转换。 */
+     private final RtpHeaderExtensionRegistry rtpHeaderExtensionRegistry = RtpHeaderExtensionRegistry.standard();
 
 
      private final List<MediaSink> sinks = new CopyOnWriteArrayList<>();
@@ -113,6 +115,14 @@
              return;
          }
          RtpPacket rtpPacket = channelInRtpPacket.getRtpPacket();
+         // 身份扩展可拒绝整包，必须在统计及 RTX 状态处理前完成校验。
+         RtpExtension rtpExtension = rtpPacket.getRtpExtension();
+         InboundRtpHeaderExtensionResult extensionResult = rtpHeaderExtensionRegistry.read(
+                 rtpExtension == null ? List.of() : rtpExtension.getExtensionElements(), inboundMediaLineContext);
+         if (!extensionResult.packetAccepted()) {
+             log.debug("入站扩展校验拒绝媒体包，mid:{}, ssrc:{}", getMid(), rtpPacket.getSsrc());
+             return;
+         }
          RtpPayload rtpPayload = inboundMediaLineContext.getInfo().getRtpPayloads().get((int) rtpPacket.getPayloadType());
          // 未协商的 PT 无法确定编码格式，不能进入统计和转发流程。
          if (rtpPayload == null) {
@@ -132,12 +142,8 @@
          inboundRtpStreamStats.onRtpPacket(channelInRtpPacket);
          rtcToMainPacket(rtpPacket);
 
-         //这里要将扩展转换成不和id进行绑定的资源，方便后续业务对数据进行处理
-         RtpExtension rtpExtension = rtpPacket.getRtpExtension();
-         List<ExtensionData> extensionData = null;
-         if (rtpExtension != null) {
-             extensionData = convertExtensions(rtpExtension.getExtensionElements());
-         }
+         // 处理器已按上行协商去除扩展 ID 依赖，供订阅端使用各自的协商结果。
+         List<ExtensionData> extensionData = extensionResult.extensions();
 
          for (MediaSink sink : sinks) {
              try {
@@ -149,23 +155,12 @@
      }
 
      /**
-      * 将扩展元素列表转换为扩展数据信息列表。
-      * 此方法用于从提供的 {@code ExtensionElement} 对象中提取扩展信息，
-      * 并通过上下文映射获取扩展类型，生成对应的 {@code ExtensionData} 对象。
-      *
-      * @param extensionElements 扩展元素的列表，每个元素包含扩展的标识、长度以及数据。
-      * @return 包含扩展数据信息的列表，列表中的 {@code ExtensionData} 对象表示每个扩展的信息。
-      * 如果扩展标识无法映射到有效的扩展类型，则该扩展元素会被跳过。
+      * 通过注册表将入站扩展转换为类型化数据，兼容已有调用接口。
+      * @param extensionElements 已解码元素，不修改输入；返回数据不共享输入字节数组
+      * @return 校验通过的扩展数据；身份扩展拒绝整包时为空，网络入口另行检查整包许可
       */
      public List<ExtensionData> convertExtensions(List<ExtensionElement> extensionElements) {
-         List<ExtensionData> extensionDataList = new ArrayList<>();
-         for (ExtensionElement extensionElement : extensionElements) {
-             inboundMediaLineContext.extensionIdToExtensionType(extensionElement.getId()).ifPresent(type -> {
-                 extensionDataList.add(new ExtensionData(type, extensionElement.getLength(), extensionElement.getData()));
-             });
-         }
-         return extensionDataList;
-
+         return rtpHeaderExtensionRegistry.read(extensionElements, inboundMediaLineContext).extensions();
      }
 
      /**
@@ -338,7 +333,7 @@
              long rtxSsrc = rtpPacket.getSsrc();
              int rtxPayloadType = rtpPacket.getPayloadType();
              int rtxSequenceNumber = rtpPacket.getSequenceNumber();
-             // RFC 4588 §4：RTX payload 前 16 位为原始 RTP 序列号。
+             // RFC 4588 第 4 节：RTX payload 前 16 位为原始 RTP 序列号。
              rtpPacket.setPayloadType(payload.getFmtp().getAssociatedPayloadType());
              rtpPacket.setSequenceNumber(rtpPacket.getPayload().readUnsignedShort());
              rtpPacket.setSsrc(inboundMediaLineContext.getMainSsrc());

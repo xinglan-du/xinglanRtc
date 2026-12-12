@@ -69,6 +69,8 @@ all rights to pursue legal remedies.
    - 增加屏幕共享及结束处理，验证摄像头与屏幕同时发布。
    - 在局域网内验证反复添加、替换、停止和恢复，核对资源数量及其他媒体流的连续性。
 2. 完善 WebRTC 的 RTP 头扩展（SDP `extmap`）支持，按以下协议逐项实现和验证。
+   - 入站校验与出站生成已拆分为独立处理器，按扩展类型注册，接入方式见 [RTP 扩展处理器](doc/示例/RTP扩展处理.md)。
+   - **当前进度**：已实现媒体级 `extmap` 方向和参数解析、下行 MID 生成、已知 SSRC 的 MID 一致性校验，以及按协商结果选择扩展格式。已完成同机双 Chrome 音视频及停止、恢复联调，并修复重新协商误重建其他发布轨道的问题；可见 Chrome 复验确认未操作轨道的 SSRC 和统计保持连续。结果、步骤与边界见 [MID 扩展联调](doc/示例/MID扩展联调.md)。
    - **基础格式与协商：[RFC 8285](https://www.rfc-editor.org/rfc/rfc8285.html)**。第 4 节定义 one-byte、two-byte 报文格式，第 5～7 节定义 `extmap`、`extmap-allow-mixed` 和 Offer/Answer 协商。支持 `a=extmap:<id>[/<direction>] <URI> [attributes]`，区分扩展 ID、方向、URI 和附加参数；ID 按各端协商结果映射，不作为全局固定编号。one-byte 元素 ID 为 `1–14`、数据长度为 `1–16` 字节，two-byte 元素 ID 为 `1–255`、数据长度为 `0–255` 字节。按协商结果决定是否允许在同一 RTP 流内混用两种格式；重新协商时替换旧映射，停止发送未确认或已移除的扩展。
    - **媒体行标识 MID：[RFC 8843 第 15 节](https://www.rfc-editor.org/rfc/rfc8843.html#section-15)**，使用 [RFC 7941](https://www.rfc-editor.org/rfc/rfc7941.html) 的 SDES 头扩展机制。URI 为 `urn:ietf:params:rtp-hdrext:sdes:mid`，用于将 BUNDLE 中的 RTP 流关联到 SDP 媒体行。接收时结合 SSRC 建立关联，发送时生成订阅端对应的 MID，并使用订阅端确认的扩展 ID。
    - **音频电平：[RFC 6464](https://www.rfc-editor.org/rfc/rfc6464.html)**。URI 为 `urn:ietf:params:rtp-hdrext:ssrc-audio-level`，数据包含语音活动位和 7 位音频电平，电平以负 dBov 表示。补充长度校验、`vad` 参数协商、电平解析和按下行 ID 转发，为说话状态展示及活跃发言者识别提供数据。
@@ -116,7 +118,13 @@ java -jar target/rtc-0.5-SNAPSHOT.jar --config xinglan-rtc.yaml
 
 Demo 页面位于 `html/XingLanRtcDemo.html`，可通过 IntelliJ IDEA 的浏览器预览功能访问。页面使用原生 JavaScript 模块，需要通过 HTTP 打开。
 
-先启动 RTC 服务，再点击“申请node节点”。分别使用摄像头、麦克风的发布按钮开始发送；“停止视频发布”和“停止音频发布”只停止对应轨道，再次点击发布按钮即可恢复。页面显示发布轨道的 MID。
+Demo 默认使用“模拟音视频”：Canvas 生成动画视频，分辨率可选择 180p、360p、480p、720p、1080p、1440p 或 4K（默认 640×360），目标帧率可在页面选择 15、24、25、30、60、120 或 144 fps（默认 15），修改后点击“发布/切换/恢复摄像头”生效；Web Audio 生成 440 Hz 合成音，不申请真实摄像头或麦克风权限。选择“真实摄像头 / 麦克风”后，点击对应发布按钮才申请采集权限；切换媒体源在下一次发布或替换时生效。
+
+右侧“实时媒体信息”每秒更新连接、ICE 和协商状态，以及各 RTP 流的 MID、SSRC、codec/PT、包数、字节、码率、视频帧数/帧率、音频采样/电平、丢包、抖动和 RTT。展开“媒体轨道明细”可查看方向、轨道状态及 MID 扩展 ID。缺少浏览器统计字段时显示“—”；后台标签页的 Canvas 和定时器可能受到浏览器节流。
+
+点击“断开连接”可停止采集、模拟媒体生成和统计刷新并关闭信令/媒体连接；重新连接需刷新页面。“打印当前 SDP”只打印现有连接的 SDP，不再另行申请设备权限。
+
+先启动 RTC 服务，再点击“申请node节点”，待右侧显示初始协商完成后发布媒体。分别使用摄像头、麦克风的发布按钮开始发送；“停止视频发布”和“停止音频发布”只停止对应轨道，再次点击发布按钮即可恢复。页面显示发布轨道的 MID。
 
 - 发布端停止后保留原 transceiver，恢复时沿用该轨道的 MID。普通设备替换使用 `replaceTrack()`，成功后释放旧采集轨道。
 - 服务端按发布会话和 MID 管理轨道。停止或参数变化时撤销旧发布、SSRC 映射及订阅；订阅端停用对应媒体行并清理播放器。恢复同一源轨道时复用未被拒绝的下行 MID，保留已有媒体行顺序，遵循 [RFC 3264 第 8 节](https://www.rfc-editor.org/rfc/rfc3264.html#section-8)。

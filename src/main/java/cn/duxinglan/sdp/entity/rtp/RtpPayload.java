@@ -17,6 +17,7 @@ import cn.duxinglan.sdp.entity.type.CodecType;
 import lombok.Data;
 import lombok.ToString;
 
+import java.util.Objects;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -102,6 +103,19 @@ public class RtpPayload {
             rtcpFeedbacks = new LinkedHashSet<>();
         }
         rtcpFeedbacks.add(rtcpFeedback);
+    }
+
+    /**
+     * 比较影响 RTP 解码与转发的格式，不把 RTCP 反馈能力当成新媒体流。
+     * @param other 待比较的载荷，允许为空
+     * @return PT、编码、时钟、声道及格式参数一致时为 true
+     */
+    public boolean hasSameFormat(RtpPayload other) {
+        return other != null && payloadType == other.payloadType
+                && encodingName.equalsIgnoreCase(other.encodingName)
+                && clockRate == other.clockRate
+                && Objects.equals(channels, other.channels)
+                && Objects.equals(fmtp, other.fmtp);
     }
 
     /**

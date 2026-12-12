@@ -1,7 +1,8 @@
 import {createSignaling} from "./signaling.js";
 import {createPeerConnection} from "./peerConnection.js";
 import {createLocalMedia} from "./localMedia.js";
-import {setMediaBusy, showError} from "./ui.js";
+import {createMediaStats} from "./mediaStats.js";
+import {setMediaBusy, showError, updateMediaSource} from "./ui.js";
 
 // 由入口连接各模块，避免模块之间互相持有或依赖全局变量。
 const peerConnection = createPeerConnection(
@@ -9,13 +10,16 @@ const peerConnection = createPeerConnection(
     error => {
         showError(error);
         localMedia.close();
+        mediaStats.stop();
         signaling.close();
     }
 );
 const localMedia = createLocalMedia(peerConnection);
+const mediaStats = createMediaStats(peerConnection.getConnection);
 const signaling = createSignaling({
     async onOpen() {
         await peerConnection.init();
+        mediaStats.start();
         try {
             await localMedia.init();
         } catch (error) {
@@ -27,6 +31,7 @@ const signaling = createSignaling({
     onClose() {
         peerConnection.close();
         localMedia.close();
+        mediaStats.stop();
     },
     onError: showError
 });
@@ -52,7 +57,15 @@ function bindAction(id, action, mediaAction = false) {
     });
 }
 
+function closeSession() {
+    localMedia.close();
+    peerConnection.close();
+    mediaStats.stop();
+    signaling.close();
+}
+
 bindAction("applyNodeButton", signaling.applyNode);
+bindAction("disconnectButton", closeSession);
 bindAction("switchCameraButton", localMedia.switchCamera, true);
 bindAction("stopCameraButton", localMedia.stopCamera, true);
 bindAction("switchMicButton", localMedia.switchMic, true);
@@ -60,9 +73,9 @@ bindAction("stopMicButton", localMedia.stopMic, true);
 bindAction("printSsrcButton", peerConnection.printAllSSRC);
 bindAction("printSdpButton", peerConnection.createSDP);
 
-window.addEventListener("load", signaling.connect);
-window.addEventListener("pagehide", () => {
-    localMedia.close();
-    peerConnection.close();
-    signaling.close();
+document.getElementById("mediaSourceSelect").addEventListener("change", () => {
+    updateMediaSource().catch(showError);
 });
+updateMediaSource().catch(showError);
+window.addEventListener("load", signaling.connect);
+window.addEventListener("pagehide", closeSession);

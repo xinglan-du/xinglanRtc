@@ -13,6 +13,7 @@
   */
 package cn.duxinglan.media.impl.webrtc;
 
+import java.nio.charset.StandardCharsets;
 import cn.duxinglan.media.impl.context.InboundMediaContext;
 import cn.duxinglan.media.impl.context.OutboundMediaContext;
 import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
@@ -23,7 +24,6 @@ import cn.duxinglan.sdp.entity.ssrc.SsrcGroup;
 import cn.duxinglan.sdp.entity.ssrc.SsrcGroupType;
 import cn.duxinglan.sdp.entity.type.MediaInfoType;
 import lombok.Data;
-
 import java.util.*;
 
 /**
@@ -88,6 +88,9 @@ public class MediaLineInfo {
 
     /** 远端已用零端口拒绝此媒体行；此位置保留，但不再用于恢复发送。 */
     private boolean rejected;
+
+    /** 双方在当前媒体行确认的混合扩展格式能力，重新协商时替换。 */
+    private boolean extMapAllowMixed;
 
     /** 当前上行协商的扩展映射，每轮整体替换。 */
     private ExtensionManager extensionManager = new ExtensionManager();
@@ -171,6 +174,22 @@ public class MediaLineInfo {
 
 
         /**
+         * 比较发布生命周期所需的媒体身份和载荷格式。
+         * @param other 当前协商参数
+         * @return SSRC、分组和格式均未改变时为 true
+         */
+        public boolean hasSamePublicationParameters(Info other) {
+            // CNAME/MSID 是描述信息，RTCP 反馈可独立更新；这些变化不应更换下行 SSRC。
+            if (!ssrcMap.keySet().equals(other.ssrcMap.keySet())
+                    || !new HashSet<>(ssrcGroups).equals(new HashSet<>(other.ssrcGroups))
+                    || !rtpPayloads.keySet().equals(other.rtpPayloads.keySet())) {
+                return false;
+            }
+            return rtpPayloads.entrySet().stream()
+                    .allMatch(entry -> entry.getValue().hasSameFormat(other.rtpPayloads.get(entry.getKey())));
+        }
+
+        /**
          * 按主媒体流优先的顺序计算当前媒体行的 SSRC，不缓存重新协商前的结果。
          * 此方法为派生计算，不作为 JavaBean 属性参与协商参数的序列化复制。
          * @return 新分配的无符号 32 位 SSRC 数组，FID 主媒体流排在前面；未声明 SSRC 时为空
@@ -197,6 +216,21 @@ public class MediaLineInfo {
         @Override
         public Info getSendInfo() {
             return sendInfo;
+        }
+
+        /** @return 协商 ID 或 MID 长度是否需要 two-byte 格式 */
+        @Override
+        public boolean requiresTwoByteExtensions() {
+            // MID 按 UTF-8 字节数编码；toffset 固定为三个字节，其余扩展尚未启用。
+            return acceptedSendExtensions.getExtensionMap().keySet().stream().anyMatch(id -> id > 14)
+                    || (acceptedSendExtensions.typeToId(ExtensionType.MID).isPresent()
+                    && mid.getBytes(StandardCharsets.UTF_8).length > 16);
+        }
+
+        /** @return 当前媒体行确认的混合扩展格式能力 */
+        @Override
+        public boolean isExtMapAllowMixed() {
+            return extMapAllowMixed;
         }
 
 

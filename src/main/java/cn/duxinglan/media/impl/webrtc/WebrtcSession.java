@@ -431,7 +431,7 @@
 
 
      /**
-      * 按 MID 对比全量协商结果，撤销停止或参数变化的旧发布，再建立新版本。
+      * 按 MID 对比媒体身份和载荷格式，撤销停止或实质参数变化的发布。
       *
       * @param mediaContext 已确认的完整媒体上下文
       */
@@ -448,11 +448,16 @@
          for (InboundMediaContext.InboundMediaLineContext line : inboundMediaContext.getInboundMediaLines()) {
              activeLines.put(line.getMid(), line);
          }
-         // 先移除旧 SSRC 和路由，保证迟到数据不会进入恢复后的发布版本。
+         // 仅 SSRC 归属、分组或载荷格式变化时重建；描述信息和反馈协商不重置 RTP 状态。
          for (String mid : new ArrayList<>(publishedTracks.keySet())) {
              PublishedTrack published = publishedTracks.get(mid);
              InboundMediaContext.InboundMediaLineContext current = activeLines.get(mid);
-             if (current == null || !published.info().equals(current.getInfo())) {
+             if (current == null || !published.info().hasSamePublicationParameters(current.getInfo())) {
+                 if (current != null) {
+                     log.info("发布媒体参数变化，sessionId:{}, mid:{}, oldSsrcs:{}, newSsrcs:{}, oldPts:{}, newPts:{}",
+                             sessionId, mid, published.info().getSsrcMap().keySet(), current.getInfo().getSsrcMap().keySet(),
+                             published.info().getRtpPayloads().keySet(), current.getInfo().getRtpPayloads().keySet());
+                 }
                  publishedTracks.remove(mid);
                  producers.values().removeIf(producer -> producer == published.producer());
                  if (router != null) {

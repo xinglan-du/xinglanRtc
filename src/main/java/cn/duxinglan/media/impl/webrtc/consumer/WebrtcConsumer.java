@@ -13,7 +13,6 @@
   */
  package cn.duxinglan.media.impl.webrtc.consumer;
 
-
  import cn.duxinglan.media.core.MediaSession;
  import cn.duxinglan.media.core.consumer.Consumer;
  import cn.duxinglan.media.core.stream.MediaStreamControl;
@@ -25,6 +24,7 @@
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.impl.protocol.rtp.extension.RtpExtensionProfileFactory;
  import cn.duxinglan.media.impl.protocol.rtp.extension.RtpExtensionProfileSelector;
+ import cn.duxinglan.media.impl.webrtc.extension.RtpHeaderExtensionRegistry;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
  import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
@@ -35,7 +35,6 @@
  import lombok.Getter;
  import lombok.extern.slf4j.Slf4j;
  import org.jspecify.annotations.Nullable;
-
  import java.util.ArrayList;
  import java.util.List;
  import java.util.Map;
@@ -49,6 +48,9 @@
   */
  @Slf4j
  public class WebrtcConsumer implements Consumer {
+
+     /** 无会话状态的扩展注册表，负责生成当前订阅媒体行的出站扩展。 */
+     private final RtpHeaderExtensionRegistry rtpHeaderExtensionRegistry = RtpHeaderExtensionRegistry.standard();
 
 
      /** 下行无符号 32 位 SSRC，主媒体流排在首位。 */
@@ -260,23 +262,12 @@
 
 
      /**
-      * 根据扩展 URI 将上行元素 ID 映射为当前下行 SDP 中的 ID。
-      * 未在上下行同时协商的扩展不会透传。
-      *
-      * @param extensionDataList 上行类型化扩展
-      * @return 使用下行 ID 的扩展元素
+      * 将类型化源扩展交给注册表生成下行元素，不在消费者内判断具体类型。
+      * @param extensionDataList 源媒体包扩展，允许为空；不修改输入数据
+      * @return 采用订阅端已确认 ID 和数据语义的扩展元素
       */
      private List<ExtensionElement> mapHeaderExtensions(List<ExtensionData> extensionDataList) {
-         List<ExtensionElement> mappedElements = new ArrayList<>();
-         if (extensionDataList == null || extensionDataList.isEmpty()) {
-             return mappedElements;
-         }
-         for (ExtensionData extensionData : extensionDataList) {
-             outboundMediaLineContext.extensionTypeToExtensionId(extensionData.type()).ifPresent(id ->
-                     mappedElements.add(new ExtensionElement(id,
-                             extensionData.length(), extensionData.data())));
-         }
-         return mappedElements;
+         return rtpHeaderExtensionRegistry.write(extensionDataList, outboundMediaLineContext, mid);
      }
 
 

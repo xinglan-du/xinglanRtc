@@ -18,14 +18,17 @@
  import cn.duxinglan.sdp.entity.ssrc.SSRC;
  import cn.duxinglan.sdp.entity.ssrc.SsrcGroup;
  import lombok.Data;
-
  import java.util.ArrayList;
  import java.util.LinkedHashMap;
  import java.util.List;
  import java.util.Map;
 
+ /** 一条 SDP 媒体描述及其编解码、传输和扩展属性。 */
  @Data
  public class MediaDescription {
+
+     /** 媒体级 RFC 8285 混合扩展格式能力；未出现时为 false。 */
+     private boolean extMapAllowMixed;
 
      /**
       * 表示媒体描述中的基本信息。

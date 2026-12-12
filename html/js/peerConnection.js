@@ -168,43 +168,10 @@ export function createPeerConnection(sendDescription, onFatalError) {
         }
     }
 
-    async function createSDP() {
-        // 1. 创建 RTCPeerConnection
-        const pc = new RTCPeerConnection({
-            iceServers: [
-                {urls: "stun:stun.l.google.com:19302"}
-            ]
-        });
-
-        // 2. 获取音频和视频
-        const stream = await navigator.mediaDevices.getUserMedia({
-            audio: true,
-            video: true
-        });
-
-        try {
-            // 3. 添加音视频轨道
-            stream.getTracks().forEach(track => {
-                pc.addTrack(track, stream);
-            });
-
-            // 4. 创建 Offer
-            const offer = await pc.createOffer({
-                offerToReceiveAudio: true,
-                offerToReceiveVideo: true
-            });
-
-            // 5. 设置本地描述
-            await pc.setLocalDescription(offer);
-
-            // 6. 打印 SDP
-            console.log("===== SDP BEGIN =====");
-            console.log(pc.localDescription.sdp);
-            console.log("===== SDP END =====");
-        } finally {
-            stream.getTracks().forEach(track => track.stop());
-            pc.close();
-        }
+    /** 打印当前连接的描述，不额外创建连接或申请摄像头、麦克风。 */
+    function createSDP() {
+        console.log("当前本地 SDP", pc?.localDescription?.sdp || "尚未协商");
+        console.log("当前远端 SDP", pc?.remoteDescription?.sdp || "尚未协商");
     }
 
     function sendOffer() {

@@ -16,10 +16,13 @@
 
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import lombok.Getter;
-
  import java.util.Optional;
 
+ /** 服务端支持的 RTP 头扩展及其稳定 URI。 */
  public enum ExtensionType {
+
+     /** BUNDLE 内用于关联 SDP 媒体行的 MID，适用于音频和视频。 */
+     MID(null, "urn:ietf:params:rtp-hdrext:sdes:mid"),
 
      /**
       * 表示传输时间偏移的 RTP 头扩展类型。
@@ -35,6 +38,7 @@
 
 
      @Getter
+     /** 扩展适用的媒体类型；为空表示音频和视频共用。 */
      private final MediaInfoType infoType;
 
      @Getter
@@ -45,6 +49,15 @@
          this.value = value;
      }
 
+
+     /**
+      * 判断扩展是否适用于指定媒体类型。
+      * @param mediaInfoType 媒体行类型
+      * @return 通用扩展或媒体类型匹配时为 true
+      */
+     public boolean supportsMediaType(MediaInfoType mediaInfoType) {
+         return infoType == null || infoType == mediaInfoType;
+     }
 
      public static Optional<ExtensionType> forValue(String value) {
          for (ExtensionType extensionType : values()) {

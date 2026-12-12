@@ -1,41 +1,72 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>WebRTC Video Example</title>
-    <style>
-        .video-wrapper {
-            display: inline-block;
-            margin: 5px;
-            text-align: center;
-        }
-
-        .ssrc-info {
-            font-size: 12px;
-            color: #333;
-            margin-top: 4px;
-        }
-    </style>
+    <title>XinglanRtc 媒体联调</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="./demo.css">
 </head>
 
 <body>
+<div class="demo-layout">
+<main>
+<h1>XinglanRtc 媒体联调</h1>
+<section class="source-controls">
+<div id="deviceSelectors" hidden>
+    <div>
+        <label for="cameraSelect">选择摄像头</label>
+        <select id="cameraSelect"></select>
+    </div>
+    <div>
+        <label for="micSelect">选择麦克风</label>
+        <select id="micSelect"></select>
+    </div>
+</div>
+<label for="mediaSourceSelect">媒体源</label>
+<select id="mediaSourceSelect" data-media-action>
+    <option value="simulated" selected>模拟音视频</option>
+    <option value="device">真实摄像头 / 麦克风</option>
+</select>
+<div id="simulatedVideoSettings">
+    <label for="simulatedVideoResolution">模拟视频分辨率</label>
+    <select id="simulatedVideoResolution" data-media-action>
+        <option value="180p">180p · 320 × 180</option>
+        <option value="360p" selected>360p · 640 × 360</option>
+        <option value="480p">480p · 854 × 480</option>
+        <option value="720p">720p · 1280 × 720</option>
+        <option value="1080p">1080p · 1920 × 1080</option>
+        <option value="1440p">1440p · 2560 × 1440</option>
+        <option value="2160p">4K · 3840 × 2160</option>
+    </select>
+    <label for="simulatedVideoFps">模拟视频帧率（fps）</label>
+    <select id="simulatedVideoFps" data-media-action>
+        <option value="15" selected>15 fps</option>
+        <option value="24">24 fps</option>
+        <option value="25">25 fps</option>
+        <option value="30">30 fps</option>
+        <option value="60">60 fps</option>
+        <option value="120">120 fps</option>
+        <option value="144">144 fps</option>
+    </select>
+    <span class="muted">修改后点击“发布/切换/恢复摄像头”生效。实际分辨率和帧率受浏览器、协商结果、编码性能及后台节流影响。</span>
+</div>
+<p id="mediaSourceHint" class="muted"></p>
+</section>
 <h2>本地视频</h2>
 <div class="video-wrapper">
     <video id="localVideo" autoplay playsinline muted width="320" height="240"></video>
     <div id="localSSRCInfo" class="ssrc-info">Send SSRC: -</div>
 </div>
 
-<h3>选择摄像头</h3>
+<h3>视频发布</h3>
 <button id="applyNodeButton">申请node节点</button>
-<label for="cameraSelect">选择摄像头</label><select id="cameraSelect"></select>
+<button id="disconnectButton">断开连接</button>
 <button id="switchCameraButton" data-media-action>发布/切换/恢复摄像头</button>
 <button id="stopCameraButton" data-media-action>停止视频发布</button>
 <span id="videoPublishingState">视频：未发布</span>
 <button id="printSsrcButton">获取发送/接收 SSRC</button>
-<button id="printSdpButton">打印SDP</button>
-<h3>选择麦克风</h3>
-<label for="micSelect">选择麦克风</label>
-<select id="micSelect"></select>
+<button id="printSdpButton">打印当前 SDP</button>
+<h3>音频发布</h3>
 <button id="switchMicButton" data-media-action>发布/切换/恢复麦克风</button>
 <button id="stopMicButton" data-media-action>停止音频发布</button>
 <span id="audioPublishingState">音频：未发布</span>
@@ -46,6 +77,14 @@
 <h2>远端视频</h2>
 <div id="remoteVideosContainer"></div>
 
+</main>
+<aside class="media-panel" aria-label="实时媒体信息">
+    <h2>实时媒体信息</h2>
+    <p id="mediaConnectionState">尚未建立连接</p>
+    <p id="mediaStatsUpdated" class="muted">每秒更新</p>
+    <div id="mediaDetails"><p class="muted">连接后显示轨道、协商参数及 RTP 收发统计。</p></div>
+</aside>
+</div>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>
