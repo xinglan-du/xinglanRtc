@@ -155,6 +155,9 @@
      /** 等待合并到下一份本地 Offer 的媒体发布和订阅变化。 */
      private boolean isUpdateMediaLine = false;
 
+     /** 信令已经绑定，可以发送本地 Offer。由协商锁保护。 */
+     private boolean signalingReady;
+
      private ExtMapAllowMixed extMapAllowMixed = WebrtcSdpDefault.defaultExtMapAllowMixed(true);
 
      @Getter
@@ -220,17 +223,21 @@
      }
 
 
-     /** 发出用于建立初始媒体连接的本地 Offer。 */
+     /** 信令绑定后发出首份本地 Offer，并合并已加入的订阅媒体行。 */
      public void init() {
-         isUpdateMediaLine = true;
-         sendOffer();
+         synchronized (lock) {
+             signalingReady = true;
+             isUpdateMediaLine = true;
+             sendOffer();
+         }
      }
 
 
      /** 在稳定状态合并媒体发布和订阅变化，一次只允许一份本地 Offer 等待确认。 */
      private void sendOffer() {
          synchronized (lock) {
-             if (negotiationState == NegotiationState.STABLE && isUpdateMediaLine) {
+             // 路由可能在信令绑定前加入订阅，首份 Offer 必须等到能够发送时才进入待确认状态。
+             if (signalingReady && negotiationState == NegotiationState.STABLE && isUpdateMediaLine) {
                  try {
                      RTCSessionDescriptionInit offer = createOffer();
                      negotiationState = NegotiationState.HAVE_LOCAL_OFFER;
