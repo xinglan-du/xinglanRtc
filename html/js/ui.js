@@ -62,7 +62,7 @@ export function syncRemoteTracks(transceivers, remoteDescription) {
 }
 
 export function showPublishingState(kind, publishing, mid) {
-    const label = kind === "video" ? "视频" : "音频";
+    const label = {video: "视频", audio: "音频", screen: "屏幕共享"}[kind];
     document.getElementById(`${kind}PublishingState`).textContent =
         `${label}：${publishing ? "发布中" : "未发布"}${mid == null ? "" : `（MID ${mid}）`}`;
 }
@@ -77,10 +77,16 @@ export function setMediaBusy(busy) {
     document.getElementById("operationStatus").textContent = busy ? "正在处理，请稍候…" : "";
 }
 
-export function showLocalPreview(stream) {
-    const localVideo = document.getElementById("localVideo");
+export function showLocalPreview(kind, stream) {
+    if (kind === "audio") {
+        return;
+    }
+    const localVideo = document.getElementById(kind === "screen" ? "localScreen" : "localVideo");
     localVideo.srcObject = stream;
     localVideo.hidden = !stream;
+    if (kind === "screen") {
+        localVideo.parentElement.hidden = !stream;
+    }
 }
 
 export function selectedCameraId() {

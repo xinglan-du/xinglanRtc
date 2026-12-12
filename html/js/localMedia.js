@@ -1,5 +1,5 @@
 import {createMediaSources} from "./mediaSources.js";
-import {selectedSimulatedVideoResolution, selectedSimulatedVideoFps, selectedMediaSource, selectedCameraId, selectedMicId, showLocalPreview, showPublishingState} from "./ui.js";
+import {selectedSimulatedVideoResolution, selectedSimulatedVideoFps, selectedMediaSource, selectedCameraId, selectedMicId, showLocalPreview, showPublishingState, showError} from "./ui.js";
 
 /** 管理本地轨道；停止发布保留 transceiver，恢复时沿用它的 MID。 */
 export function createLocalMedia(peerConnection) {
@@ -7,23 +7,32 @@ export function createLocalMedia(peerConnection) {
     const mediaSources = createMediaSources();
     let closed = false;
 
-    async function publish(kind, deviceId) {
+    async function publish(kind, acquire) {
         const connection = peerConnection.getConnection();
-        // 模拟采集立即返回，必须在创建 transceiver 前防止越过首轮节点协商。
+        // 首轮节点协商完成后才能添加发布轨道。
         if (!connection?.remoteDescription || connection.signalingState === "closed") {
             throw new Error("请先申请 node 节点并等待初始协商完成，再发布媒体");
         }
-        const source = selectedMediaSource();
-        const frameRate = kind === "video" && source === "simulated" ? selectedSimulatedVideoFps() : undefined;
-        const resolutionKey = kind === "video" && source === "simulated" ? selectedSimulatedVideoResolution() : undefined;
-        const stream = await mediaSources.acquire(kind, source, deviceId, frameRate, resolutionKey);
+        const stream = await acquire();
         const newTrack = stream.getTracks()[0];
+        if (kind === "screen") {
+            // 延迟到达的结束事件只能清理它所属的采集轨道。
+            newTrack.addEventListener("ended", () => {
+                if (!closed) {
+                    stop("screen", newTrack).catch(error => {
+                        if (!closed) {
+                            showError(error);
+                        }
+                    });
+                }
+            }, {once: true});
+        }
         let installed = false;
         try {
             let needsNegotiation = false;
             await peerConnection.updateMedia(async () => {
-                if (closed) {
-                    throw new Error("连接已关闭，请重新连接信令");
+                if (closed || newTrack.readyState === "ended") {
+                    throw new Error("采集已结束或连接已关闭");
                 }
                 let transceiver = transceivers.get(kind);
                 if (!transceiver || transceiver.stopped) {
@@ -41,14 +50,15 @@ export function createLocalMedia(peerConnection) {
                     }
                 }
                 installed = true;
-                if (kind === "video") {
-                    showLocalPreview(stream);
-                }
+                showLocalPreview(kind, stream);
             });
             if (needsNegotiation) {
                 await peerConnection.sendOffer();
             }
             const transceiver = transceivers.get(kind);
+            if (transceiver.sender.track !== newTrack || newTrack.readyState === "ended") {
+                return;
+            }
             if (transceiver.currentDirection !== "sendonly" && transceiver.currentDirection !== "sendrecv") {
                 // Answer 拒绝发布时释放采集，不把本地采集成功误报为发布成功。
                 mediaSources.release(newTrack);
@@ -56,9 +66,7 @@ export function createLocalMedia(peerConnection) {
                     await peerConnection.updateMedia(() => transceiver.sender.replaceTrack(null));
                     transceiver.direction = "inactive";
                 }
-                if (kind === "video") {
-                    showLocalPreview(null);
-                }
+                showLocalPreview(kind, null);
                 showPublishingState(kind, false, transceiver.mid);
                 throw new Error("服务端未接受该轨道的发布");
             }
@@ -72,11 +80,12 @@ export function createLocalMedia(peerConnection) {
         }
     }
 
-    async function stop(kind) {
+    async function stop(kind, expectedTrack) {
         let changed = false;
         await peerConnection.updateMedia(async () => {
             const transceiver = transceivers.get(kind);
-            if (!transceiver || transceiver.direction === "inactive") {
+            if (!transceiver || transceiver.direction === "inactive"
+                    || (expectedTrack && transceiver.sender.track !== expectedTrack)) {
                 return;
             }
             const previousTrack = transceiver.sender.track;
@@ -86,15 +95,13 @@ export function createLocalMedia(peerConnection) {
             if (previousTrack) {
                 mediaSources.release(previousTrack);
             }
-            if (kind === "video") {
-                showLocalPreview(null);
-            }
+            showLocalPreview(kind, null);
+            showPublishingState(kind, false, transceiver.mid);
             changed = true;
         });
         if (changed) {
             await peerConnection.sendOffer();
         }
-        showPublishingState(kind, false, transceivers.get(kind)?.mid);
     }
 
     function close() {
@@ -104,16 +111,33 @@ export function createLocalMedia(peerConnection) {
                 mediaSources.release(transceiver.sender.track);
             }
             showPublishingState(kind, false, transceiver.mid);
+            showLocalPreview(kind, null);
         }
         mediaSources.close();
-        showLocalPreview(null);
+    }
+
+    function acquireDevice(kind, deviceId) {
+        const source = selectedMediaSource();
+        const simulatedVideo = kind === "video" && source === "simulated";
+        return mediaSources.acquire(kind, source, deviceId,
+            simulatedVideo ? selectedSimulatedVideoFps() : undefined,
+            simulatedVideo ? selectedSimulatedVideoResolution() : undefined);
+    }
+
+    async function acquireScreen() {
+        if (!navigator.mediaDevices?.getDisplayMedia) {
+            throw new Error("当前浏览器或页面不支持屏幕共享");
+        }
+        return navigator.mediaDevices.getDisplayMedia({video: true, audio: false});
     }
 
     return {
         close,
-        switchCamera: () => publish("video", selectedCameraId()),
-        switchMic: () => publish("audio", selectedMicId()),
+        switchCamera: () => publish("video", () => acquireDevice("video", selectedCameraId())),
+        switchMic: () => publish("audio", () => acquireDevice("audio", selectedMicId())),
         stopCamera: () => stop("video"),
-        stopMic: () => stop("audio")
+        stopMic: () => stop("audio"),
+        startScreen: () => publish("screen", acquireScreen),
+        stopScreen: () => stop("screen")
     };
 }

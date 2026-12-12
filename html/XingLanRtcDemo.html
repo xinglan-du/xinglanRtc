@@ -31,6 +31,10 @@
                 </div>
                 <div class="ssrc-info">本地预览 · <span id="localSSRCInfo">Send SSRC: -</span></div>
             </div>
+            <div class="video-wrapper local-screen" hidden>
+                <video id="localScreen" autoplay playsinline muted hidden></video>
+                <div class="ssrc-info">共享预览</div>
+            </div>
         </div>
     </main>
 
@@ -54,6 +58,13 @@
                     <button id="stopMicButton" data-media-action>停止音频</button>
                 </div>
                 <span id="audioPublishingState">音频：未发布</span>
+            </div>
+            <div class="media-control">
+                <div class="control-actions">
+                    <button id="startScreenButton" data-media-action>开始共享屏幕</button>
+                    <button id="stopScreenButton" data-media-action>停止共享</button>
+                </div>
+                <span id="screenPublishingState">屏幕共享：未发布</span>
             </div>
         </div>
         <div class="control-group">

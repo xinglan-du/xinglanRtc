@@ -96,6 +96,8 @@ bindAction("switchCameraButton", () => runMediaAction("switchCamera"), true);
 bindAction("stopCameraButton", () => runMediaAction("stopCamera"), true);
 bindAction("switchMicButton", () => runMediaAction("switchMic"), true);
 bindAction("stopMicButton", () => runMediaAction("stopMic"), true);
+bindAction("startScreenButton", () => runMediaAction("startScreen"), true);
+bindAction("stopScreenButton", () => runMediaAction("stopScreen"), true);
 bindAction("printSsrcButton", () => session?.peerConnection.printAllSSRC());
 bindAction("printSdpButton", () => session?.peerConnection.createSDP());
 
