@@ -61,25 +61,28 @@ all rights to pursue legal remedies.
 
 以局域网内的部署与联调为验证范围，不安排公网服务器部署或外网连通性验证。
 
-1. ~~改造 `App` 的 ICE candidate 配置，通过启动配置指定浏览器可达的媒体地址。~~ **已完成**。~~地址由 `xinglan-rtc.yaml` 中的 `webrtc.advertisedAddress` 指定。~~
-2. ~~用现有 Demo 验证单机 WebRTC 转发。~~ **已完成**。~~使用同一台电脑的三个 Chrome 标签页，媒体连接指向本机局域网 IP。~~ 验证结果如下：
-   - ~~三个标签页均可收发音视频，视频为 AV1/PT `45`，音频为 Opus/PT `111`；统计确认有视频解码帧，以及非零的音频采样和能量。~~
-   - ~~晚加入、退出重进后，媒体订阅和发布可恢复。~~
-   - ~~全部端点退出后，会话、传输、UDP 上下文、发布者、订阅者及路由绑定的存活对象数均为 `0`。~~
-   - 本次未覆盖跨设备验证和主观听音检查。~~验证结束后，临时服务已停止，摄像头与麦克风已释放。~~
-3. ~~修复服务端默认 Payload Type 表的 VP9 RTX 冲突。~~ **已完成**。~~服务端首份 Offer 用统一 PT 表建立编号约定。已修正 VP9 主 PT `98` 与 RTX `99`、主 PT `100` 与 RTX `101` 的关联，并核对首份 Offer 和后续订阅 Offer 中的 PT 与 RTX `apt`。双浏览器联调已验证 AV1 和 Opus 的上下行 PT 一致。~~
-4. ~~先让下行转发遵循订阅端 Answer，并验证正常音视频收发。~~ **基础实现及单机联调已完成（2026-12-10）**。
-   - ~~保留服务端先发 Offer 和统一 PT 表；新增订阅在 Answer 确认前不发送 RTP，按 Answer 的媒体方向、拒绝状态及接受的格式限制下行。PT、编码、时钟频率、声道和 `fmtp` 采用严格匹配。~~
-   - ~~下行仅转发本轮 Offer 与 Answer 共同确认的现有 RTP 头扩展，重新协商时替换确认结果，清除旧映射。~~ 尚未实现 PT 重映射和 MID 扩展支持。
-   - ~~使用同一台电脑的两个 Chrome 标签页，通过本机局域网媒体地址联调；两端 ICE、DTLS 均连接成功，视频为 AV1/PT `45`，音频为 Opus/PT `111`。Chrome WebRTC Internals 的 `getStats()` 数据显示，约 15 秒内两端各新增 450 帧视频解码，音频收包、采样及能量持续增长，并有 RTCP SR、RR 和 PLI 反馈记录。~~
-   - ~~现有 10 项测试全部通过；联调结束后已关闭测试页面和临时服务，释放摄像头与麦克风。~~
-5. **下一步补充协商边界与跨设备验证。** 验证拒绝媒体行、未接受的格式、相同 PT 对应不同编码参数，以及重新协商后移除格式或扩展的行为；继续核对上下行 SDP 与实际 RTP。尚未覆盖跨设备、其他编码和主观听音检查；回环媒体地址测试曾出现第二端点连接失败，原因待定位。
+1. 扩展媒体轨道管理与重新协商，支持动态添加、移除和替换音视频轨道，以及摄像头切换、屏幕共享和暂停、恢复发布。
+   - 按 MID 管理轨道状态，根据新一轮协商结果更新或移除发布流、订阅和路由绑定。
+   - 完善摄像头、麦克风切换的旧轨道释放和失败清理。
+   - 区分静音、暂停与停止发布，补齐恢复发布和订阅端界面清理。
+   - 统一协商调度，处理双方同时发送 Offer、连续操作及协商失败。
+   - 增加屏幕共享及结束处理，验证摄像头与屏幕同时发布。
+   - 在局域网内验证反复添加、替换、停止和恢复，核对资源数量及其他媒体流的连续性。
+2. 完善 WebRTC 的 RTP 头扩展（SDP `extmap`）支持，按以下协议逐项实现和验证。
+   - **基础格式与协商：[RFC 8285](https://www.rfc-editor.org/rfc/rfc8285.html)**。第 4 节定义 one-byte、two-byte 报文格式，第 5～7 节定义 `extmap`、`extmap-allow-mixed` 和 Offer/Answer 协商。支持 `a=extmap:<id>[/<direction>] <URI> [attributes]`，区分扩展 ID、方向、URI 和附加参数；ID 按各端协商结果映射，不作为全局固定编号。one-byte 元素 ID 为 `1–14`、数据长度为 `1–16` 字节，two-byte 元素 ID 为 `1–255`、数据长度为 `0–255` 字节。按协商结果决定是否允许在同一 RTP 流内混用两种格式；重新协商时替换旧映射，停止发送未确认或已移除的扩展。
+   - **媒体行标识 MID：[RFC 8843 第 15 节](https://www.rfc-editor.org/rfc/rfc8843.html#section-15)**，使用 [RFC 7941](https://www.rfc-editor.org/rfc/rfc7941.html) 的 SDES 头扩展机制。URI 为 `urn:ietf:params:rtp-hdrext:sdes:mid`，用于将 BUNDLE 中的 RTP 流关联到 SDP 媒体行。接收时结合 SSRC 建立关联，发送时生成订阅端对应的 MID，并使用订阅端确认的扩展 ID。
+   - **音频电平：[RFC 6464](https://www.rfc-editor.org/rfc/rfc6464.html)**。URI 为 `urn:ietf:params:rtp-hdrext:ssrc-audio-level`，数据包含语音活动位和 7 位音频电平，电平以负 dBov 表示。补充长度校验、`vad` 参数协商、电平解析和按下行 ID 转发，为说话状态展示及活跃发言者识别提供数据。
+   - **视频方向 CVO：3GPP TS 26.114**。URI 为 `urn:3gpp:video-orientation`，定义参见 [libwebrtc 引用的规范](https://webrtc.googlesource.com/src/+/refs/heads/main/api/rtp_parameters.h)。处理摄像头朝向、翻转和旋转信息；按下行协商映射 ID，视频内容未变换时保留方向信息，避免订阅端画面方向错误。
+   - **发送时间偏移 toffset：[RFC 5450](https://www.rfc-editor.org/rfc/rfc5450.html)**。URI 为 `urn:ietf:params:rtp-hdrext:toffset`，携带以 RTP 时钟为单位的有符号 24 位发送时间偏移。现有代码已有类型登记和转发框架；补充字段语义校验，明确服务端转发时的时间基准及偏移处理，不能把“字节可透传”视为时间统计已正确实现。
+   - **绝对发送时间 abs-send-time：[WebRTC 扩展说明](https://webrtc.googlesource.com/src/+/main/docs/native-code/rtp-hdrext/abs-send-time/README.md)**。URI 为 `http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time`，属于 WebRTC 扩展定义，数据为 24 位、6.18 定点秒数，每 64 秒回绕。下行按服务器实际发送时间重新生成，不能沿用上游发送时间；结合接收反馈支持后续带宽估计。
+   - **传输序号与拥塞反馈 TWCC：[draft-holmer-rmcat-transport-wide-cc-extensions](https://datatracker.ietf.org/doc/html/draft-holmer-rmcat-transport-wide-cc-extensions) 及 [WebRTC transport-wide-cc-02 定义](https://webrtc.googlesource.com/src/+/refs/heads/main/docs/native-code/rtp-hdrext/transport-wide-cc-02/README.md)**。分别识别 URI `http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01` 和 `http://www.webrtc.org/experiments/rtp-hdrext/transport-wide-cc-02`，按实际协商版本处理。为每条下行传输的音视频包统一分配 16 位传输序号，维护发送记录并关联 RTCP Transport Feedback；不能直接透传源端序号，也不能仅添加 `extmap` 就宣称具备拥塞控制。
+   - **流标识 RID 与修复流标识 Repaired RID：[RFC 8852](https://www.rfc-editor.org/rfc/rfc8852.html)**。URI 分别为 `urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id` 和 `urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id`；配合 [RFC 8851](https://www.rfc-editor.org/rfc/rfc8851.html) 的 SDP `rid` 和 [RFC 8853](https://www.rfc-editor.org/rfc/rfc8853.html) 的 `simulcast` 协商，建立编码流、主流与修复流的对应关系。下行按订阅端的标识与选择结果生成或映射，完整分层选择与转发结合中期目标实现。
+   - **验证范围**：在局域网内核对上下行 SDP、扩展 URI/ID、实际 RTP 字段和浏览器统计，覆盖扩展被拒绝、ID 不同、方向受限、重新协商移除及 one-byte/two-byte 格式；先完成 MID、音频电平和视频方向，再逐步接入时间、拥塞反馈和分层流标识。
 
 ### 中期目标
 
-以扩展 WebRTC 特性为主，在现有音视频转发基础上，逐步完善媒体协商、网络连通和多种媒体传输能力。
+在近期目标基础上，逐步完善 WebRTC 网络连通、编码协商和多种媒体传输能力。
 
-- 扩展媒体轨道管理与重新协商，支持动态添加、移除和替换音视频轨道，以及摄像头切换、屏幕共享和暂停、恢复发布。
 - 完善 ICE 连接能力，逐步支持 Trickle ICE、ICE Restart，以及使用 STUN/TURN 的公网和受限网络接入场景。
 - 扩展音视频编码与 RTP 头扩展的协商和转发，按各端实际协商结果处理编码参数、Payload Type、RTX 关联和扩展 ID，提升浏览器兼容性。
 - 逐步支持 Simulcast 和 SVC，识别不同编码层，并支持订阅端按需选择空间层和时间层，为后续自适应转发提供基础。
@@ -108,3 +111,18 @@ java -jar target/rtc-0.5-SNAPSHOT.jar --config xinglan-rtc.yaml
 ```
 
 省略 `--config` 时，服务读取工作目录下的 `xinglan-rtc.yaml`。在 IntelliJ IDEA 中运行 `cn.duxinglan.App` 时，可将工作目录设为项目根目录，或通过程序参数指定配置文件路径。文件缺失、字段拼写错误或配置值无效时，服务会在监听端口前退出并记录错误。
+
+## 已完成
+
+1. ~~改造 `App` 的 ICE candidate 配置，通过启动配置指定浏览器可达的媒体地址。~~ **已完成**。~~地址由 `xinglan-rtc.yaml` 中的 `webrtc.advertisedAddress` 指定。~~
+2. ~~用现有 Demo 验证单机 WebRTC 转发。~~ **已完成**。~~使用同一台电脑的三个 Chrome 标签页，媒体连接指向本机局域网 IP。~~ 验证结果如下：
+   - ~~三个标签页均可收发音视频，视频为 AV1/PT `45`，音频为 Opus/PT `111`；统计确认有视频解码帧，以及非零的音频采样和能量。~~
+   - ~~晚加入、退出重进后，媒体订阅和发布可恢复。~~
+   - ~~全部端点退出后，会话、传输、UDP 上下文、发布者、订阅者及路由绑定的存活对象数均为 `0`。~~
+   - 本次未覆盖跨设备验证和主观听音检查。~~验证结束后，临时服务已停止，摄像头与麦克风已释放。~~
+3. ~~修复服务端默认 Payload Type 表的 VP9 RTX 冲突。~~ **已完成**。~~服务端首份 Offer 用统一 PT 表建立编号约定。已修正 VP9 主 PT `98` 与 RTX `99`、主 PT `100` 与 RTX `101` 的关联，并核对首份 Offer 和后续订阅 Offer 中的 PT 与 RTX `apt`。双浏览器联调已验证 AV1 和 Opus 的上下行 PT 一致。~~
+4. ~~先让下行转发遵循订阅端 Answer，并验证正常音视频收发。~~ **基础实现及单机联调已完成（2026-12-10）**。
+   - ~~保留服务端先发 Offer 和统一 PT 表；新增订阅在 Answer 确认前不发送 RTP，按 Answer 的媒体方向、拒绝状态及接受的格式限制下行。PT、编码、时钟频率、声道和 `fmtp` 采用严格匹配。~~
+   - ~~下行仅转发本轮 Offer 与 Answer 共同确认的现有 RTP 头扩展，重新协商时替换确认结果，清除旧映射。~~ 尚未实现 PT 重映射和 MID 扩展支持。
+   - ~~使用同一台电脑的两个 Chrome 标签页，通过本机局域网媒体地址联调；两端 ICE、DTLS 均连接成功，视频为 AV1/PT `45`，音频为 Opus/PT `111`。Chrome WebRTC Internals 的 `getStats()` 数据显示，约 15 秒内两端各新增 450 帧视频解码，音频收包、采样及能量持续增长，并有 RTCP SR、RR 和 PLI 反馈记录。~~
+   - ~~现有 10 项测试全部通过；联调结束后已关闭测试页面和临时服务，释放摄像头与麦克风。~~
