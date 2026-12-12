@@ -13,6 +13,7 @@
   */
 package cn.duxinglan.sdp.entity.rtp;
 
+import cn.duxinglan.sdp.entity.type.CodecType;
 import lombok.Data;
 import lombok.ToString;
 
@@ -104,12 +105,21 @@ public class RtpPayload {
     }
 
     /**
-     * 按编码名称获取载荷角色，映射关系统一由 PayloadRole 定义。
+     * 根据当前编码名称获取编码类型，不缓存以避免名称修改后出现过期状态。
+     * @return 已登记编码类型，未匹配时返回 UNKNOWN
+     * @throws IllegalArgumentException 编码名称为 null 时抛出
+     */
+    public CodecType codecType() {
+        return CodecType.fromEncodingName(encodingName);
+    }
+
+    /**
+     * 按编码类型获取载荷角色，映射关系统一由 CodecType 定义。
      * @return 主媒体、重传、冗余或前向纠错载荷角色
      * @throws IllegalArgumentException 编码名称为 null 时抛出
      */
     public PayloadRole role() {
-        return PayloadRole.fromEncodingName(encodingName);
+        return codecType().getPayloadRole();
     }
 
 

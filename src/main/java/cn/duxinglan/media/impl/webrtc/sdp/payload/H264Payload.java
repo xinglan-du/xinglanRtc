@@ -14,8 +14,10 @@
  package cn.duxinglan.media.impl.webrtc.sdp.payload;
 
 
+ import cn.duxinglan.sdp.entity.type.CodecType;
  import cn.duxinglan.sdp.entity.rtp.*;
 
+ /** 构造 H264 主媒体及 RTX 的默认 SDP 载荷参数。 */
  public class H264Payload {
 
 
@@ -77,11 +79,20 @@
      }
 
 
+     /**
+      * 构造 H264 载荷参数，编码名称统一取自 CodecType。
+      * @param payloadType 当前载荷的 PT 编号
+      * @param levelAsymmetryAllowed 是否允许不对称编码级别，可为 null
+      * @param packetizationMode H.264 分包模式，可为 null
+      * @param profileLevelId H.264 Profile 与级别参数，可为 null
+      * @return 包含编码名称和格式参数的 RTP 载荷
+      */
      public static RtpPayload defaultH264RtpPayload(
              int payloadType, String levelAsymmetryAllowed, String packetizationMode, String profileLevelId) {
          RtpPayload rtpPayload = new RtpPayload();
          rtpPayload.setPayloadType(payloadType);
-         rtpPayload.setEncodingName("H264");
+         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
+         rtpPayload.setEncodingName(CodecType.H264.getEncodingName());
          rtpPayload.setClockRate(90000);
          rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
          rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
@@ -103,10 +114,17 @@
          return rtpPayload;
      }
 
+     /**
+      * 构造 RTX 载荷参数，编码名称统一取自 CodecType。
+      * @param payloadType 当前载荷的 PT 编号
+      * @param associatedPayloadType RTX 对应主媒体的 PT 编号
+      * @return 包含编码名称和格式参数的 RTP 载荷
+      */
      public static RtpPayload defaultH264RtxRtpPayload(int payloadType, int associatedPayloadType) {
          RtpPayload rtpPayload = new RtpPayload();
          rtpPayload.setPayloadType(payloadType);
-         rtpPayload.setEncodingName("rtx");
+         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
+         rtpPayload.setEncodingName(CodecType.RTX.getEncodingName());
          rtpPayload.setClockRate(90000);
          rtpPayload.setFmtp(new FmtpAttributes(associatedPayloadType));
          return rtpPayload;

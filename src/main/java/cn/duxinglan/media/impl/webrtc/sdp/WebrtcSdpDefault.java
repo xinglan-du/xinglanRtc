@@ -13,6 +13,7 @@
   */
 package cn.duxinglan.media.impl.webrtc.sdp;
 
+import cn.duxinglan.sdp.entity.type.CodecType;
 import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
 import cn.duxinglan.media.impl.webrtc.sdp.payload.AV1Payload;
 import cn.duxinglan.media.impl.webrtc.sdp.payload.H264Payload;
@@ -206,10 +207,15 @@ public class WebrtcSdpDefault {
 
     }
 
+    /**
+     * 构造 OPUS 载荷参数，编码名称统一取自 CodecType。
+     * @return 包含编码名称和格式参数的 RTP 载荷
+     */
     public static RtpPayload defaultOpus() {
         RtpPayload rtpPayload = new RtpPayload();
         rtpPayload.setPayloadType(111);
-        rtpPayload.setEncodingName("opus");
+        // 使用稳定的协议名称，避免枚举重命名影响 SDP。
+        rtpPayload.setEncodingName(CodecType.OPUS.getEncodingName());
         rtpPayload.setClockRate(48000);
         rtpPayload.setChannels(2);
         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.TRANSPORT_CC));
@@ -220,10 +226,15 @@ public class WebrtcSdpDefault {
         return rtpPayload;
     }
 
+    /**
+     * 构造 RED 载荷参数，编码名称统一取自 CodecType。
+     * @return 包含编码名称和格式参数的 RTP 载荷
+     */
     public static RtpPayload defaultOpusRed() {
         RtpPayload rtpPayload = new RtpPayload();
         rtpPayload.setPayloadType(63);
-        rtpPayload.setEncodingName("red");
+        // 使用稳定的协议名称，避免枚举重命名影响 SDP。
+        rtpPayload.setEncodingName(CodecType.RED.getEncodingName());
         rtpPayload.setClockRate(48000);
         rtpPayload.setChannels(2);
 

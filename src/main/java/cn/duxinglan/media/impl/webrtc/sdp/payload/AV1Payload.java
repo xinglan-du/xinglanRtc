@@ -14,14 +14,21 @@
  package cn.duxinglan.media.impl.webrtc.sdp.payload;
 
 
+ import cn.duxinglan.sdp.entity.type.CodecType;
  import cn.duxinglan.sdp.entity.rtp.*;
 
+ /** 构造 AV1 主媒体及 RTX 的默认 SDP 载荷参数。 */
  public class AV1Payload {
 
+  /**
+   * 构造 AV1 载荷参数，编码名称统一取自 CodecType。
+   * @return 包含编码名称和格式参数的 RTP 载荷
+   */
   public static RtpPayload defaultAV1RtpPayload() {
    RtpPayload rtpPayload = new RtpPayload();
    rtpPayload.setPayloadType(45);
-   rtpPayload.setEncodingName("AV1");
+   // 使用稳定的协议名称，避免枚举重命名影响 SDP。
+      rtpPayload.setEncodingName(CodecType.AV1.getEncodingName());
    rtpPayload.setClockRate(90000);
    rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
    rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
@@ -37,10 +44,15 @@
    return rtpPayload;
   }
 
+  /**
+   * 构造 RTX 载荷参数，编码名称统一取自 CodecType。
+   * @return 包含编码名称和格式参数的 RTP 载荷
+   */
   public static RtpPayload defaultAV1RtxRtpPayload() {
    RtpPayload rtpPayload = new RtpPayload();
    rtpPayload.setPayloadType(46);
-   rtpPayload.setEncodingName("rtx");
+   // 使用稳定的协议名称，避免枚举重命名影响 SDP。
+      rtpPayload.setEncodingName(CodecType.RTX.getEncodingName());
    rtpPayload.setClockRate(90000);
    rtpPayload.setFmtp(new FmtpAttributes(45));
    return rtpPayload;

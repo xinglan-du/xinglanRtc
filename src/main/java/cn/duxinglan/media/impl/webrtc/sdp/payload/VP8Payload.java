@@ -14,14 +14,21 @@
  package cn.duxinglan.media.impl.webrtc.sdp.payload;
 
 
+ import cn.duxinglan.sdp.entity.type.CodecType;
  import cn.duxinglan.sdp.entity.rtp.*;
 
+ /** 构造 VP8 主媒体及 RTX 的默认 SDP 载荷参数。 */
  public class VP8Payload {
 
+     /**
+      * 构造 VP8 载荷参数，编码名称统一取自 CodecType。
+      * @return 包含编码名称和格式参数的 RTP 载荷
+      */
      public static RtpPayload defaultVp8RtpPayload() {
          RtpPayload rtpPayload = new RtpPayload();
          rtpPayload.setPayloadType(96);
-         rtpPayload.setEncodingName("VP8");
+         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
+         rtpPayload.setEncodingName(CodecType.VP8.getEncodingName());
          rtpPayload.setClockRate(90000);
          rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
          rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
@@ -30,10 +37,15 @@
      }
 
 
+     /**
+      * 构造 RTX 载荷参数，编码名称统一取自 CodecType。
+      * @return 包含编码名称和格式参数的 RTP 载荷
+      */
      public static RtpPayload defaultVp8RtxRtpPayload() {
          RtpPayload rtpPayload = new RtpPayload();
          rtpPayload.setPayloadType(97);
-         rtpPayload.setEncodingName("rtx");
+         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
+         rtpPayload.setEncodingName(CodecType.RTX.getEncodingName());
          rtpPayload.setClockRate(90000);
          rtpPayload.setFmtp(new FmtpAttributes(96));
          return rtpPayload;

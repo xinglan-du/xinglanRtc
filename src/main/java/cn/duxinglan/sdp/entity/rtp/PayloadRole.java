@@ -13,56 +13,27 @@
   */
 package cn.duxinglan.sdp.entity.rtp;
 
-import lombok.extern.slf4j.Slf4j;
+import cn.duxinglan.sdp.entity.type.CodecType;
 
-import java.util.List;
-
-/** 根据 RTP 编码名称区分主媒体载荷、重传、冗余和前向纠错载荷。 */
-@Slf4j
+/** 区分 RTP 主媒体、重传、冗余和前向纠错载荷，编码映射由 CodecType 维护。 */
 public enum PayloadRole {
 
-    /** 重传载荷，编码名称为 rtx。 */
-    RTX("rtx"),
-
-    /** 冗余载荷，编码名称为 red。 */
-    RED("red"),
-
-    /** 前向纠错载荷，支持 ulpfec 和 flexfec 两种编码名称。 */
-    FEC("ulpfec", "flexfec"),
-
-    /** 主媒体载荷的默认角色，不配置编码名称，作为其他编码的分类结果。 */
+    /** 重传载荷。 */
+    RTX,
+    /** 冗余载荷。 */
+    RED,
+    /** 前向纠错载荷。 */
+    FEC,
+    /** 主媒体载荷，也是未登记编码的默认分类。 */
     PRIMARY;
 
-    /** 同一角色支持的编码名称；PRIMARY 对应空列表，仅用作默认分类。 */
-    private final List<String> encodingNames;
-
     /**
-     * 定义该角色支持的编码名称。
-     * @param encodingNames 同一角色支持的编码名称，可为空
-     */
-    PayloadRole(String... encodingNames) {
-        this.encodingNames = List.of(encodingNames);
-    }
-
-    /**
-     * 根据编码名称查找载荷角色，保留未匹配辅助编码时作为主媒体载荷的分类规则。
+     * 根据编码名称查找载荷角色，保留现有调用入口。
      * @param encodingName SDP 中的 RTP 编码名称，忽略大小写
-     * @return 对应辅助载荷角色，其他编码返回 PRIMARY
+     * @return 对应载荷角色，未登记编码返回 PRIMARY
      * @throws IllegalArgumentException 编码名称为 null 时抛出
      */
     public static PayloadRole fromEncodingName(String encodingName) {
-        if (encodingName == null) {
-            log.warn("无法确定RTP载荷角色，编码名称为null");
-            throw new IllegalArgumentException("RTP编码名称不能为null");
-        }
-        // 编码名称只在此处转换为角色，业务处理直接比较枚举项。
-        for (PayloadRole payloadRole : values()) {
-            for (String supportedEncodingName : payloadRole.encodingNames) {
-                if (supportedEncodingName.equalsIgnoreCase(encodingName)) {
-                    return payloadRole;
-                }
-            }
-        }
-        return PRIMARY;
+        return CodecType.fromEncodingName(encodingName).getPayloadRole();
     }
 }
