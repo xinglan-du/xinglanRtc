@@ -1,69 +1,115 @@
-import {loadDevices, selectedCameraId, selectedMicId, showLocalPreview} from "./ui.js";
+import {loadDevices, selectedCameraId, selectedMicId, showLocalPreview, showPublishingState} from "./ui.js";
 
-/** 本地采集和发送轨道替换，保留现有每次切换后发送 Offer 的行为。 */
+/** 管理本地轨道；停止发布保留 transceiver，恢复时沿用它的 MID。 */
 export function createLocalMedia(peerConnection) {
-    let sendTransceiver = null;
-    let audioTransceiver = null;
+    const transceivers = new Map();
+    let closed = false;
 
     async function init() {
-        await navigator.mediaDevices.getUserMedia({video: true, audio: false});
+        // 仅用于取得设备名称，授权采集结束后立即释放摄像头。
+        const stream = await navigator.mediaDevices.getUserMedia({video: true, audio: false});
+        stream.getTracks().forEach(track => track.stop());
         await loadDevices();
     }
 
-    async function switchCamera() {
-        const pc = peerConnection.getConnection();
-        const cameraId = selectedCameraId();
-
-        // 首次授权前设备编号可能为空，此时使用默认摄像头触发采集与授权。
-        const newStream = await navigator.mediaDevices.getUserMedia({
-            video: cameraId ? {deviceId: {exact: cameraId}} : true
-        });
-        const newTrack = newStream.getVideoTracks()[0];
-
-        if (!sendTransceiver) {
-            // 第一次创建 sendonly 的媒体行
-            sendTransceiver = pc.addTransceiver(newTrack, {
-                direction: "sendonly"
-            });
-            console.log("创建 sendonly m-line");
-        } else {
-            // 替换 sendonly 媒体行的视频轨道
-            await sendTransceiver.sender.replaceTrack(newTrack);
-            console.log("替换 sendonly m-line 轨道");
-        }
-
-        // 更新本地预览
-        showLocalPreview(newStream);
-
-        // 保持原有切换后主动协商的流程。
-        const offer = await peerConnection.sendOffer();
-        console.log("生成 offer:", offer);
-    }
-
-    async function switchMic() {
-        const pc = peerConnection.getConnection();
-        const micId = selectedMicId();
-
-        // 首次授权前设备编号可能为空，此时使用默认麦克风触发采集与授权。
+    async function publish(kind, deviceId) {
         const stream = await navigator.mediaDevices.getUserMedia({
-            audio: micId ? {deviceId: {exact: micId}} : true
+            [kind]: deviceId ? {deviceId: {exact: deviceId}} : true
         });
-
-        const newAudioTrack = stream.getAudioTracks()[0];
-
-        if (!audioTransceiver) {
-            audioTransceiver = pc.addTransceiver(newAudioTrack, {
-                direction: "sendonly"
+        const newTrack = stream.getTracks()[0];
+        let installed = false;
+        try {
+            let needsNegotiation = false;
+            await peerConnection.updateMedia(async () => {
+                if (closed) {
+                    throw new Error("连接已关闭，请刷新页面重新连接");
+                }
+                let transceiver = transceivers.get(kind);
+                if (!transceiver || transceiver.stopped) {
+                    transceiver = peerConnection.getConnection().addTransceiver(newTrack, {direction: "sendonly"});
+                    transceivers.set(kind, transceiver);
+                    needsNegotiation = true;
+                } else {
+                    const previousTrack = transceiver.sender.track;
+                    await transceiver.sender.replaceTrack(newTrack);
+                    needsNegotiation = transceiver.direction !== "sendonly" || transceiver.mid === null;
+                    transceiver.direction = "sendonly";
+                    // 替换成功后再释放旧设备；失败时原轨道仍可继续使用。
+                    if (previousTrack) {
+                        previousTrack.stop();
+                    }
+                }
+                installed = true;
+                if (kind === "video") {
+                    showLocalPreview(stream);
+                }
             });
-            console.log("创建 audio sendonly m-line");
-        } else {
-            await audioTransceiver.sender.replaceTrack(newAudioTrack);
-            console.log("替换 audio 轨道");
+            if (needsNegotiation) {
+                await peerConnection.sendOffer();
+            }
+            const transceiver = transceivers.get(kind);
+            if (transceiver.currentDirection !== "sendonly" && transceiver.currentDirection !== "sendrecv") {
+                // Answer 拒绝发布时释放采集，不把本地采集成功误报为发布成功。
+                newTrack.stop();
+                if (!transceiver.stopped && peerConnection.getConnection().signalingState !== "closed") {
+                    await peerConnection.updateMedia(() => transceiver.sender.replaceTrack(null));
+                    transceiver.direction = "inactive";
+                }
+                if (kind === "video") {
+                    showLocalPreview(null);
+                }
+                showPublishingState(kind, false, transceiver.mid);
+                throw new Error("服务端未接受该轨道的发布");
+            }
+            showPublishingState(kind, true, transceiver.mid);
+            console.log("发布轨道", kind, "MID:", transceiver.mid);
+        } finally {
+            // 采集成功但未交给 sender 的轨道不能遗留设备占用。
+            if (!installed) {
+                stream.getTracks().forEach(track => track.stop());
+            }
         }
-
-        await peerConnection.sendOffer();
-        console.log("音频 Offer 已发送");
     }
 
-    return {init, switchCamera, switchMic};
+    async function stop(kind) {
+        let changed = false;
+        await peerConnection.updateMedia(async () => {
+            const transceiver = transceivers.get(kind);
+            if (!transceiver || transceiver.direction === "inactive") {
+                return;
+            }
+            const previousTrack = transceiver.sender.track;
+            await transceiver.sender.replaceTrack(null);
+            // 不调用 transceiver.stop()，使原 MID 可以在下一次发布时继续使用。
+            transceiver.direction = "inactive";
+            if (previousTrack) {
+                previousTrack.stop();
+            }
+            if (kind === "video") {
+                showLocalPreview(null);
+            }
+            changed = true;
+        });
+        if (changed) {
+            await peerConnection.sendOffer();
+        }
+        showPublishingState(kind, false, transceivers.get(kind)?.mid);
+    }
+
+    function close() {
+        closed = true;
+        for (const [kind, transceiver] of transceivers) {
+            transceiver.sender.track?.stop();
+            showPublishingState(kind, false, transceiver.mid);
+        }
+        showLocalPreview(null);
+    }
+
+    return {
+        init, close,
+        switchCamera: () => publish("video", selectedCameraId()),
+        switchMic: () => publish("audio", selectedMicId()),
+        stopCamera: () => stop("video"),
+        stopMic: () => stop("audio")
+    };
 }

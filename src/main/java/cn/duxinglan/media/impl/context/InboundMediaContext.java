@@ -21,13 +21,18 @@
  import java.util.Collection;
  import java.util.Map;
 
+ /** 提供当前协商允许接收的媒体轨道，以会话内 MID 标识轨道。 */
  public interface InboundMediaContext {
 
 
      Collection<InboundMediaLineContext> getInboundMediaLines();
 
 
+     /** 一条已确认上行轨道的媒体参数。 */
      interface InboundMediaLineContext extends MediaLineContext {
+
+         /** @return 所属会话内稳定的媒体行 MID */
+         String getMid();
 
          long[] getAllSsrc();
 

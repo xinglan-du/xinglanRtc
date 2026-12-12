@@ -29,8 +29,8 @@
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
  import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
  import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
- import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
+ import cn.duxinglan.sdp.entity.rtp.PayloadRole;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import lombok.extern.slf4j.Slf4j;
 
@@ -54,7 +54,7 @@
      private final List<MediaSink> sinks = new CopyOnWriteArrayList<>();
 
      private final ProducerEvent producerEvent;
-     /** 源会话，负责生产者统计、拓扑更新和反馈发送的串行调度。 */
+     /** 源会话，负责生产者统计、媒体订阅关系更新和反馈发送的串行调度。 */
      private final MediaSession ownerSession;
      /** 已发布的不可变源时钟，用于兼容只读快照查询，不暴露可变统计。 */
      private volatile SenderReportInfo.SenderClockSnapshot latestClock;
@@ -84,7 +84,17 @@
          this.inboundMediaLineContext = inboundMediaLineContext;
          this.producerEvent = producerEvent;
 
-         log.info("创建一个媒体生产者，接受的ssrc:{}", inboundMediaLineContext.getMainSsrc());
+         log.info("创建一个媒体生产者，接收的 SSRC:{}", inboundMediaLineContext.getMainSsrc());
+     }
+
+     /** @return 发布会话标识，与 MID 一起唯一标识源轨道 */
+     public String getSourceSessionId() {
+         return ownerSession.getSessionId();
+     }
+
+     /** @return 源会话内稳定的轨道 MID */
+     public String getMid() {
+         return inboundMediaLineContext.getMid();
      }
 
      @Override
@@ -94,12 +104,30 @@
 
      /**
       * 在源会话中更新统计并向各消费者投递独立消息。
-      * @param channelInRtpPacket 借用的入站 RTP 包
+      * @param channelInRtpPacket 当前任务独占的入站 RTP 包；RTX 时消费 payload 前两个字节，
+      *                           本方法不 retain 或 release 缓冲区
       */
      @Override
      public void onRtpPacket(ChannelInRtpPacket channelInRtpPacket) {
-         if (closed) return;
+         if (closed) {
+             return;
+         }
          RtpPacket rtpPacket = channelInRtpPacket.getRtpPacket();
+         RtpPayload rtpPayload = inboundMediaLineContext.getInfo().getRtpPayloads().get((int) rtpPacket.getPayloadType());
+         // 未协商的 PT 无法确定编码格式，不能进入统计和转发流程。
+         if (rtpPayload == null) {
+             log.debug("丢弃未协商PT的媒体包，mid:{}, ssrc:{}, pt:{}",
+                     getMid(), rtpPacket.getSsrc(), rtpPacket.getPayloadType());
+             return;
+         }
+         if (rtpPayload.getFmtp() != null && rtpPayload.role() == PayloadRole.RTX) {
+             // RTX 载荷至少需要两个字节保存原始 RTP 序列号，避免后续读取越界。
+             if (rtpPacket.getPayload().readableBytes() < 2) {
+                 log.debug("丢弃原始序列号不足两字节的RTX媒体包，mid:{}, ssrc:{}, pt:{}",
+                         getMid(), rtpPacket.getSsrc(), rtpPacket.getPayloadType());
+                 return;
+             }
+         }
          InboundRtpStreamStats inboundRtpStreamStats = inboundRtpStreams.computeIfAbsent(rtpPacket.getSsrc(), aLong -> new InboundRtpStreamStats(aLong, inboundMediaLineContext.getInfo().getRtpPayloads()));
          inboundRtpStreamStats.onRtpPacket(channelInRtpPacket);
          rtcToMainPacket(rtpPacket);
@@ -160,7 +188,7 @@
          }
      }
 
-     /** @return 所属执行器内生成的 RR，主流尚无统计时为空 */
+     /** @return 所属执行器内生成的 RR，主媒体流尚无统计时为空 */
      @Override
      public RtcpPacket generatedRtcp() {
 
@@ -250,7 +278,7 @@
          ownerSession.executeCleanupTask("移除媒体接收端", () -> sinks.remove(sink));
      }
 
-     /** 关闭源流及全部下行接收端，仅由源会话执行器调用。 */
+     /** 关闭源媒体流及全部下行接收端，仅由源会话执行器调用。 */
      public void close() {
          closed = true;
          for (MediaSink sink : sinks) sink.close();
@@ -279,7 +307,7 @@
                      result.completeExceptionally(new IllegalStateException("源会话已关闭"));
                      return;
                  }
-                 result.complete(new MediaDescription(getMediaInfoType(), copyInfo()));
+                 result.complete(new MediaDescription(getMediaInfoType(), copyInfo(), getSourceSessionId(), getMid()));
              } catch (Exception e) {
                  log.warn("复制发布描述失败，sessionId:{}", ownerSession.getSessionId(), e);
                  result.completeExceptionally(e);
@@ -292,20 +320,32 @@
       * 跨会话创建消费者所需的独占描述。
       * @param type 媒体类型
       * @param info 独立的协商数据副本，仅由接收方修改
+      * @param sourceSessionId 发布会话标识
+      * @param mid 发布会话内的 MID
       */
-     public record MediaDescription(MediaInfoType type, MediaLineInfo.Info info) { }
+     public record MediaDescription(MediaInfoType type, MediaLineInfo.Info info, String sourceSessionId, String mid) { }
 
+     /**
+      * 将已协商的 RTX 还原为主媒体流包，RED 等其他关联载荷不能按 RTX 拆解。
+      * @param rtpPacket 当前任务独占的入站包；RTX 时消费 payload 前两个字节
+      * @return 原包，RTX 时改写为主媒体流 PT、SSRC 和原始序列号
+      */
      private RtpPacket rtcToMainPacket(RtpPacket rtpPacket) {
-         int payloadType = rtpPacket.getPayloadType();
-         RtpPayload rtpPayload = inboundMediaLineContext.getInfo().getRtpPayloads().get(payloadType);
-         FmtpAttributes fmtp = rtpPayload.getFmtp();
-         //这个是重传消息
-         if (fmtp != null && fmtp.getAssociatedPayloadType() != null) {
-             Integer associatedPayloadType = fmtp.getAssociatedPayloadType();
-             rtpPacket.setPayloadType(associatedPayloadType);
-             int seq = rtpPacket.getPayload().readUnsignedShort();
-             rtpPacket.setSequenceNumber(seq);
-             log.info("当前为重传消息：{},序列号为：{}", rtpPayload, rtpPacket.getSequenceNumber());
+         RtpPayload payload = inboundMediaLineContext.getInfo().getRtpPayloads().get((int) rtpPacket.getPayloadType());
+         if (payload.role() == PayloadRole.RTX && payload.getFmtp() != null
+                 && payload.getFmtp().getAssociatedPayloadType() != null) {
+             // 保存 RTX 报文头，便于与还原后的主媒体流包对照排查。
+             long rtxSsrc = rtpPacket.getSsrc();
+             int rtxPayloadType = rtpPacket.getPayloadType();
+             int rtxSequenceNumber = rtpPacket.getSequenceNumber();
+             // RFC 4588 §4：RTX payload 前 16 位为原始 RTP 序列号。
+             rtpPacket.setPayloadType(payload.getFmtp().getAssociatedPayloadType());
+             rtpPacket.setSequenceNumber(rtpPacket.getPayload().readUnsignedShort());
+             rtpPacket.setSsrc(inboundMediaLineContext.getMainSsrc());
+             // 此日志只确认 RTX 还原完成，下行送达及解码结果需结合订阅端统计核对。
+             log.debug("RTX还原为主媒体流包完成，mid:{}, rtxSsrc:{}, rtxPt:{}, rtxSeq:{}, mediaSsrc:{}, mediaPt:{}, originalSeq:{}",
+                     getMid(), rtxSsrc, rtxPayloadType, rtxSequenceNumber,
+                     rtpPacket.getSsrc(), rtpPacket.getPayloadType(), rtpPacket.getSequenceNumber());
          }
          return rtpPacket;
      }

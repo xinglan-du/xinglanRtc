@@ -17,9 +17,9 @@ import lombok.Data;
 import lombok.ToString;
 
 import java.util.LinkedHashSet;
-import java.util.Locale;
 import java.util.Set;
 
+/** 保存 SDP 媒体行中一个 RTP 载荷格式的编码参数与反馈能力。 */
 @Data
 @ToString
 public class RtpPayload {
@@ -103,13 +103,13 @@ public class RtpPayload {
         rtcpFeedbacks.add(rtcpFeedback);
     }
 
+    /**
+     * 按编码名称获取载荷角色，映射关系统一由 PayloadRole 定义。
+     * @return 主媒体、重传、冗余或前向纠错载荷角色
+     * @throws IllegalArgumentException 编码名称为 null 时抛出
+     */
     public PayloadRole role() {
-        return switch (encodingName.toLowerCase(Locale.ROOT)) {
-            case "rtx" -> PayloadRole.RTX;
-            case "red" -> PayloadRole.RED;
-            case "ulpfec", "flexfec" -> PayloadRole.FEC;
-            default -> PayloadRole.PRIMARY;
-        };
+        return PayloadRole.fromEncodingName(encodingName);
     }
 
 

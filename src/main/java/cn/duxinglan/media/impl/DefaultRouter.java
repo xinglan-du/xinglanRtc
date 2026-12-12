@@ -26,11 +26,11 @@ import java.util.Set;
 
 /**
  * 管理发布、订阅和绑定生命周期，不参与逐包媒体处理。
- * 所有拓扑事务由同一把锁保护；会话操作采用异步入口，禁止持锁等待会话执行器。
+ * 媒体发布、订阅和转发关系的变更由同一把锁保护；会话操作采用异步入口，禁止持锁等待会话执行器。
  */
 @Slf4j
 public class DefaultRouter implements Router {
-    /** 拓扑事务锁，包含绑定登记、取消及创建结果确认。 */
+    /** 媒体转发关系的更新锁，保护绑定登记、取消及创建结果确认。 */
     private final Object lock = new Object();
     /** 各会话发布的流，所有访问受 lock 保护。 */
     private final Map<String, Set<MediaStream>> streams = new HashMap<>();
@@ -147,7 +147,7 @@ public class DefaultRouter implements Router {
     }
 
     /**
-     * 移除会话全部拓扑，包括仍在创建的绑定。
+     * 移除会话的全部媒体发布、订阅和转发关系，包括仍在创建的绑定。
      * @param sessionId 关闭会话
      */
     @Override
@@ -188,7 +188,7 @@ public class DefaultRouter implements Router {
      */
     private record BindingKey(String publisher, MediaStream stream, String subscriber) { }
 
-    /** 一次绑定的创建身份及结果，仅在拓扑锁内访问。 */
+    /** 一次绑定的创建身份及结果，仅在媒体转发关系的更新锁内访问。 */
     private static final class Binding {
         /** 创建完成的接收端，创建中为空。 */
         private MediaSink sink;

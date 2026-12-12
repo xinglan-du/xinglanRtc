@@ -20,13 +20,14 @@ import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
 import cn.duxinglan.sdp.entity.rtp.RtpPayload;
 import cn.duxinglan.sdp.entity.ssrc.SSRC;
 import cn.duxinglan.sdp.entity.ssrc.SsrcGroup;
+import cn.duxinglan.sdp.entity.ssrc.SsrcGroupType;
 import cn.duxinglan.sdp.entity.type.MediaInfoType;
 import lombok.Data;
 
 import java.util.*;
 
 /**
- * 表示媒体线路信息的类，封装了媒体类型、标识符及媒体配置信息。
+ * 表示SDP 媒体行信息的类，封装了媒体类型、标识符及媒体配置信息。
  * 该类用于描述和管理媒体流的相关属性，包括媒体的发送和接收状态。
  */
 @Data
@@ -40,24 +41,22 @@ public class MediaLineInfo {
     private final MediaInfoType mediaInfoType;
 
     /**
-     * 表示媒体标识符的变量，用于唯一标识媒体线路。
-     * 该标识符通常为字符串类型，确保在媒体线路的上下文中具有唯一性。
+     * 表示媒体标识符的变量，用于唯一标识SDP 媒体行。
+     * 该标识符通常为字符串类型，确保在SDP 媒体行的上下文中具有唯一性。
      * 在多媒体通信系统中，mid 变量用于区分不同的媒体流，支持媒体协商和管理。
      * 该变量为 final 类型，一旦初始化后不可更改。
      */
     private final String mid;
 
     /**
-     * 表示当前媒体配置是否为仅发送模式。
-     * 当该值为 true 时，媒体流仅限于发送而不支持接收。
-     * 适用于无法或者不需要接收媒体流的场景，例如单向推流。
+     * 服务端是否为该媒体行启用下行媒体发送。
+     * 与 readOnly 分别控制发送和接收，二者不互相排斥。
      */
     private boolean sendOnly;
 
     /**
-     * 表示当前媒体配置是否为仅接收模式的变量。
-     * 当该值为 true 时，媒体流仅限于接收，不支持发送媒体数据。
-     * 标识当前媒体行是否支持接受媒体
+     * 服务端是否允许接收该媒体行的上行媒体数据。
+     * 是否具备可发布的媒体参数还需结合 readInfo 和 SSRC 声明判断。
      */
     private boolean readOnly;
 
@@ -87,7 +86,14 @@ public class MediaLineInfo {
     /** 独立于上行及本地 Offer 的下行扩展映射，仅由所属媒体执行器读写。 */
     private ExtensionManager acceptedSendExtensions = new ExtensionManager();
 
+    /** 远端已用零端口拒绝此媒体行；此位置保留，但不再用于恢复发送。 */
+    private boolean rejected;
+
+    /** 当前上行协商的扩展映射，每轮整体替换。 */
     private ExtensionManager extensionManager = new ExtensionManager();
+
+    /** 远端发送方向的扩展映射，与本地下行 Offer 的扩展分开维护。 */
+    private ExtensionManager receiveExtensionManager = new ExtensionManager();
 
 
     private final WebrtcSdpMediaOutboundContext outboundContext = new WebrtcSdpMediaOutboundContext();
@@ -111,8 +117,9 @@ public class MediaLineInfo {
         extensionManager.put(extension);
     }
 
+    /** @return 本地发送扩展，或接收轨道已确认的上行扩展 */
     public Collection<Extension> getExtensions() {
-        return extensionManager.getExtensionMap().values();
+        return (sendOnly ? extensionManager : receiveExtensionManager).getExtensionMap().values();
     }
 
 
@@ -162,6 +169,24 @@ public class MediaLineInfo {
          */
         private Map<Integer, RtpPayload> rtpPayloads;
 
+
+        /**
+         * 按主媒体流优先的顺序计算当前媒体行的 SSRC，不缓存重新协商前的结果。
+         * 此方法为派生计算，不作为 JavaBean 属性参与协商参数的序列化复制。
+         * @return 新分配的无符号 32 位 SSRC 数组，FID 主媒体流排在前面；未声明 SSRC 时为空
+         */
+        public long[] orderedSsrcs() {
+            // FID 的第一项为主媒体流，不能依赖 Map 遍历顺序把 RTX 当成主媒体流。
+            LinkedHashSet<Long> orderedSsrcs = new LinkedHashSet<>();
+            for (SsrcGroup group : ssrcGroups) {
+                if (group.getSsrcGroupType() == SsrcGroupType.FID && !group.getSsrcList().isEmpty()) {
+                    orderedSsrcs.add(group.getSsrcList().getFirst());
+                }
+            }
+            orderedSsrcs.addAll(ssrcMap.keySet());
+            return orderedSsrcs.stream().mapToLong(Long::longValue).toArray();
+        }
+
     }
 
 
@@ -177,7 +202,7 @@ public class MediaLineInfo {
 
         /**
          * 使用统一 PT 表进行保守匹配，不对不同编码参数进行转码或推测兼容性。
-         * @param sourcePayload 源流载荷格式
+         * @param sourcePayload 源媒体流载荷格式
          * @return PT、编码、时钟、声道和格式参数均一致时返回 true
          */
         @Override
@@ -215,21 +240,22 @@ public class MediaLineInfo {
     }
 
 
+    /** 按 MID 暴露当前上行参数，不缓存可能随重新协商改变的 SSRC。 */
     public class WebrtcSdpMediaInboundContext implements InboundMediaContext.InboundMediaLineContext {
 
-        private long[] ssrcArray;
-
+        /** @return 当前轨道在会话中的 MID */
         @Override
-        public long[] getAllSsrc() {
-            if (ssrcArray == null) {
-                ssrcArray = readInfo.getSsrcMap().keySet().stream()
-                        .mapToLong(Long::longValue)
-                        .toArray();
-            }
-            return ssrcArray;
+        public String getMid() {
+            return mid;
         }
 
+        /** @return 当前协商的全部无符号 32 位 SSRC，主媒体流的 SSRC 排在首位 */
+        @Override
+        public long[] getAllSsrc() {
+            return readInfo.orderedSsrcs();
+        }
 
+        /** @return 当前轨道的主媒体流的 SSRC；仅对具有 SSRC 的活动轨道调用 */
         @Override
         public long getMainSsrc() {
             return getAllSsrc()[0];
@@ -248,12 +274,12 @@ public class MediaLineInfo {
 
         @Override
         public Optional<ExtensionType> extensionIdToExtensionType(int id) {
-            return extensionManager.idToType(id);
+            return receiveExtensionManager.idToType(id);
         }
 
         @Override
         public Optional<Integer> extensionTypeToExtensionId(ExtensionType type) {
-            return extensionManager.typeToId(type);
+            return receiveExtensionManager.typeToId(type);
         }
     }
 }

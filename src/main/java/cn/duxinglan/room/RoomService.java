@@ -22,7 +22,7 @@
  import java.util.List;
 
 
- /** 管理房间端点集合及共享媒体拓扑。 */
+ /** 管理房间端点集合及端点之间的媒体发布、订阅和转发关系。 */
  @Slf4j
  public class RoomService {
 
@@ -56,7 +56,7 @@
      }
 
      /**
-      * 移除端点及其全部拓扑绑定，实际会话清理由端点关闭负责。
+      * 移除端点及其全部媒体转发绑定，实际会话清理由端点关闭负责。
       * @param endpoint 已关闭端点
       */
      public void removeEndpoint(Endpoint endpoint) {

@@ -23,6 +23,7 @@
 
  import java.util.Map;
 
+ /** 管理本会话下行媒体行及其已确认的发送参数。 */
  public interface OutboundMediaContext {
 
 
@@ -36,12 +37,30 @@
      @NonNull String addSendMediaLineInfo(MediaInfoType mediaInfoType, MediaLineInfo.Info info);
 
      /**
-      * 根据媒体标识符获取对应的媒体线路信息。
+      * 为源轨道创建或复用已经停用的下行媒体行。
+      * @param mediaInfoType 媒体类型
+      * @param info 本轮下行媒体参数
+      * @param sourceSessionId 发布会话标识
+      * @param sourceMid 发布会话内的轨道 MID
+      * @return 本订阅会话的下行 MID
+      */
+     String addSendMediaLineInfo(MediaInfoType mediaInfoType, MediaLineInfo.Info info,
+                                 String sourceSessionId, String sourceMid);
+
+     /**
+      * 停用指定版本的下行轨道，保留 SDP 中的媒体行及其位置。
+      * @param mid 下行媒体行 MID
+      * @param expectedSsrc 被关闭消费者的主媒体流的 SSRC，防止旧关闭任务停用恢复后的轨道
+      */
+     void stopSendMediaLine(String mid, long expectedSsrc);
+
+     /**
+      * 根据媒体标识符获取对应的SDP 媒体行信息。
       *
-      * @param mid 媒体标识符，用于唯一标识需要查询的媒体线路。
+      * @param mid 媒体标识符，用于唯一标识需要查询的SDP 媒体行。
       *            在媒体协商上下文中，该标识符通常用于区分不同的媒体流。
-      * @return 返回对应的媒体线路信息对象 {@link MediaLineInfo}。
-      * 如果找不到与指定标识符匹配的媒体线路信息，则返回 null。
+      * @return 返回对应的SDP 媒体行参数对象 {@link MediaLineInfo}。
+      * 如果找不到与指定标识符匹配的SDP 媒体行信息，则返回 null。
       */
      OutboundMediaContext.@Nullable OutboundMediaLineContext getMediaLineContext(String mid);
 
@@ -55,7 +74,7 @@
 
          /**
           * 检查源载荷是否符合已经确认的下行格式；未收到 Answer 时返回 false。
-          * @param sourcePayload 源流使用的载荷格式
+          * @param sourcePayload 源媒体流使用的载荷格式
           * @return 当前下行是否允许转发该格式
           */
          boolean acceptsPayload(RtpPayload sourcePayload);

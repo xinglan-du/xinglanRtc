@@ -51,6 +51,7 @@
  public class WebrtcConsumer implements Consumer {
 
 
+     /** 下行无符号 32 位 SSRC，主媒体流排在首位。 */
      @Getter
      private final long[] ssrcs;
 
@@ -64,9 +65,11 @@
 
      private final OutboundMediaContext outboundMediaContext;
 
+     /** 订阅会话内的媒体行 MID，停止后保留用于原位恢复。 */
+     @Getter
      private final String mid;
 
-     /** 源流 PT 对应的格式快照，独立于后续本地 Offer 对 sendInfo 的更新。 */
+     /** 源媒体流 PT 对应的格式快照，独立于后续本地 Offer 对 sendInfo 的更新。 */
      private final Map<Integer, RtpPayload> sourcePayloads;
 
 
@@ -93,7 +96,7 @@
       * @param mid 下行媒体行标识
       * @param consumerEvent 下行媒体包发送事件接收方
       * @param ownerSession 当前消费者所属的目标会话
-      * @param sourcePayloads 源流协商的载荷格式，独立于下行 Offer
+      * @param sourcePayloads 源媒体流协商的载荷格式，独立于下行 Offer
       */
      public WebrtcConsumer(OutboundMediaContext outboundMediaContext, String mid,
                            ConsumerEvent consumerEvent, MediaSession ownerSession,
@@ -104,9 +107,7 @@
          this.outboundMediaLineContext = outboundMediaContext.getMediaLineContext(mid);
          this.consumerEvent = consumerEvent;
          this.sourcePayloads = Map.copyOf(sourcePayloads);
-         this.ssrcs = getInfo().getSsrcMap().keySet().stream()
-                 .mapToLong(Long::longValue)
-                 .toArray();
+         this.ssrcs = getInfo().orderedSsrcs();
          this.rtpExtensionProfileSelector = RtpExtensionProfileFactory.create(outboundMediaContext, outboundMediaLineContext);
          log.info("创建一个媒体消费者，发送的ssrc:{}", ssrcs[0]);
      }
@@ -304,15 +305,22 @@
      /** 停止接纳并在所属执行器中清理本地统计及会话映射。 */
      @Override
      public void close() {
-         if (!closed.compareAndSet(false, true) && !ownerSession.inMediaThread()) return;
+         if (!closed.compareAndSet(false, true) && !ownerSession.inMediaThread()) {
+             return;
+         }
          Runnable cleanup = () -> {
              outboundRtpStream.clear();
              mediaStreamControl = null;
              senderClockSnapshot = null;
-             if (ownerSession instanceof WebrtcSession session) session.removeConsumer(this);
+             if (ownerSession instanceof WebrtcSession webrtcSession) {
+                 webrtcSession.removeConsumer(this);
+             }
          };
-         if (ownerSession.inMediaThread()) cleanup.run();
-         else ownerSession.executeCleanupTask("关闭消费者", cleanup);
+         if (ownerSession.inMediaThread()) {
+             cleanup.run();
+         } else {
+             ownerSession.executeCleanupTask("关闭消费者", cleanup);
+         }
      }
 
      /** @return 是否已经停止接纳媒体数据 */

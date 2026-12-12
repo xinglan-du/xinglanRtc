@@ -22,7 +22,6 @@
  import cn.duxinglan.media.impl.context.MediaContext;
  import cn.duxinglan.media.impl.context.OutboundMediaContext;
  import cn.duxinglan.media.impl.signaling.sdp.RTCSessionDescriptionInit;
- import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.webrtc.WebrtcSession;
  import cn.duxinglan.media.impl.webrtc.sdp.WebrtcProcessor;
  import cn.duxinglan.media.module.CacheModel;
@@ -161,13 +160,6 @@
          WebrtcNodeData webrtcNodeData = new WebrtcNodeData(WebrtcNodeDataType.NODE_ANSWER, answer);
          if (!closed.get() && connection != null) connection.sendEndpointMessage(getId(), webrtcNodeData);
      }
-
-     @Override
-     public void onAddWebrtcProducer(MediaLineInfo mediaInfo) {
-         //添加生产者
-
-     }
-
 
      @Override
      public void onIceInfo(IceInfo localIceInfo, IceInfo remoteIceInfo) {

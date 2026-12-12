@@ -68,26 +68,9 @@
 
 
      /**
-      * 媒体描述规格映射表，用于保存 WebRTC 中的媒体描述信息，按 `mid` 键值映射。
-      * 每个主键 `mid` 对应一个唯一的字符串标识。其值是一个内部嵌套的映射表，进一步通过
-      * 长整型键值（通常是同步源标识符 SSRC 的值）与具体的 {@link MediaLineInfo} 实例相关联。
-      * <p>
-      * 主要用途：
-      * 1. 管理与维护发送端和接收端的 WebRTC 媒体描述信息。
-      * 2. 建立基于 MID（媒体标识符）和特定 SSRC（同步源标识符）的多级映射关系。
-      * 3. 用于快速检索、注册和删除与 MID 和 SSRC 相关联的媒体描述信息。
-      * <p>
-      * 数据结构：
-      * - 外层 Map 的键是媒体标识符（`mid`），表示媒体处理器的唯一标识。
-      * - 内层 Map 的键是与媒体描述相关联的 SSRC（同步源标识符）。
-      * - 内层 Map 的值是表示媒体描述具体配置的实例 {@link MediaLineInfo}。
-      * <p>
-      * 典型应用场景示例：
-      * - 通过 MID 和 SSRC 标识一个 WebRTC 媒体发送端或接收端的描述。
-      * - 同时记录视频流、音频流及其对应的重传流等信息，支持多媒体流配置。
-      * <p>
-      * 线程安全性：
-      * 该字段使用 `LinkedHashMap` 实现，同时其线程安全性需由调用者在并发操作场景下额外保证。
+      * 当前会话的 MID 到 SDP 媒体行信息的映射，保留媒体行的插入顺序。
+      * 每条媒体行分别保存发送和接收参数；SSRC 映射位于对应的 Info 中。
+      * 由所属会话执行器串行读写，协商期间的暂存替换受 lock 保护。
       */
      private Map<String, MediaLineInfo> mediaLineInfoMap = new LinkedHashMap<>();
 
@@ -118,6 +101,12 @@
       */
      private SessionDescription localSessionDescription;
 
+     /** 本地 SDP 会话身份在端点存活期间固定。 */
+     private final Origin localOrigin;
+
+     /** 本地 SDP 版本，每次生成新的描述递增。 */
+     private final AtomicInteger localDescriptionVersion = new AtomicInteger(0);
+
      /**
       * 表示远端的会话描述信息。
       * 该变量用于存储远端传递的会话描述(Session Description Protocol, SDP)，
@@ -135,8 +124,33 @@
 
      private Map<Integer, ExtensionType> videoExtMaps = new HashMap<>();
 
-     private boolean isSend = false;
+     /** 当前 Offer/Answer 阶段，只在所属会话执行器中修改。 */
+     private NegotiationState negotiationState = NegotiationState.STABLE;
 
+     /** 源会话和源 MID 到下行 MID 的关联，用于停止后的原位恢复。 */
+     private final Map<SourceTrack, String> sourceTrackMids = new HashMap<>();
+
+     /** 最近一次已完成协商的媒体行顺序，后续 Offer 不得删除或重排。 */
+     private List<String> negotiatedMids = List.of();
+
+     /** Offer/Answer 的内部阶段，不参与协议编码或持久化。 */
+     private enum NegotiationState {
+         /** 可以开始新一轮协商。 */
+         STABLE,
+         /** 已发出本地 Offer，等待远端 Answer。 */
+         HAVE_LOCAL_OFFER,
+         /** 正在处理远端 Offer，暂缓本地媒体发布或订阅变化产生的 Offer。 */
+         PROCESSING_REMOTE_OFFER
+     }
+
+     /**
+      * 唯一标识发布者的一条轨道，不跨会话复用 MID。
+      * @param sessionId 发布会话标识
+      * @param mid 发布会话内的 MID
+      */
+     private record SourceTrack(String sessionId, String mid) { }
+
+     /** 等待合并到下一份本地 Offer 的媒体发布和订阅变化。 */
      private boolean isUpdateMediaLine = false;
 
      private ExtMapAllowMixed extMapAllowMixed = WebrtcSdpDefault.defaultExtMapAllowMixed(true);
@@ -152,6 +166,7 @@
          this.keyMaterial = keyMaterial;
          this.webrtcProcessorEvent = webrtcProcessorEvent;
          this.localIceInfo = new LocalIceInfo();
+         this.localOrigin = WebrtcSdpDefault.defaultOrigin("-", CacheModel.getLocalAddress());
          initRtpPayloads();
          initExtMap();
 
@@ -215,19 +230,20 @@
      }
 
 
+     /** 发出用于建立初始媒体连接的本地 Offer。 */
      public void init() {
-         isSend = true;
          isUpdateMediaLine = true;
          sendOffer();
      }
 
 
+     /** 在稳定状态合并媒体发布和订阅变化，一次只允许一份本地 Offer 等待确认。 */
      private void sendOffer() {
          synchronized (lock) {
-             if (isSend && isUpdateMediaLine) {
+             if (negotiationState == NegotiationState.STABLE && isUpdateMediaLine) {
                  try {
                      RTCSessionDescriptionInit offer = createOffer();
-                     isSend = false;
+                     negotiationState = NegotiationState.HAVE_LOCAL_OFFER;
                      isUpdateMediaLine = false;
                      webrtcProcessorEvent.onSendOffer(offer);
                  } catch (Exception e) {
@@ -261,7 +277,9 @@
      private SessionDescription createLocalSessionDescription() throws Exception {
          SessionDescription offer = new SessionDescription();
          offer.setVersion(WebrtcSdpDefault.defaultVersion());
-         offer.setOrigin(WebrtcSdpDefault.defaultOrigin("-", CacheModel.getLocalAddress()));
+         // RFC 3264 §8：同一会话复用 session-id，描述变化时递增版本。
+         offer.setOrigin(new Origin(localOrigin.username(), localOrigin.sessionId(), localDescriptionVersion.incrementAndGet(),
+                 localOrigin.networkType(), localOrigin.addressType(), localOrigin.unicastAddress()));
          offer.setSessionName(WebrtcSdpDefault.defaultSessionName(null));
          offer.setTiming(WebrtcSdpDefault.defaultTiming());
 
@@ -279,9 +297,19 @@
          return offer;
      }
 
+     /**
+      * 生成当前轨道的媒体描述，停用轨道保留 MID 和媒体行位置。
+      * @param mediaLineInfo 当前轨道
+      * @return 本地媒体行
+      * @throws Exception 媒体参数生成失败时抛出
+      */
      private MediaDescription createMediaDescription(MediaLineInfo mediaLineInfo) throws Exception {
          MediaDescription mediaDescription = new MediaDescription();
          mediaDescription.setInfo(WebrtcSdpDefault.defaultInfo(mediaLineInfo.getMediaInfoType()));
+         if (mediaLineInfo.isRejected()) {
+             Info info = mediaDescription.getInfo();
+             mediaDescription.setInfo(new Info(info.type(), 0, info.transportType()));
+         }
          mediaDescription.setConnection(WebrtcSdpDefault.defaultConnection());
          mediaDescription.setRtcpConnection(WebrtcSdpDefault.defaultRtcpConnection());
          mediaDescription.setIceInfo(localIceInfo.getLocalIceInfo());
@@ -357,73 +385,285 @@
      }
 
      /**
-      * 将远端 SDP 媒体行转换为接收方向的结构化媒体参数。
-      *
-      * @param mediaDescription 远端 SDP 媒体描述
+      * 提交一条远端媒体行的接收状态，清除已停用轨道的旧 SSRC 和扩展。
+      * @param remote 已完成整轮校验的远端媒体行
       */
-     private void addWebrtcReadProcessor(MediaDescription mediaDescription) {
-         boolean isAdd = false;
-         MediaInfoType type = mediaDescription.getInfo().type();
-         String mId = mediaDescription.getMId().id();
-         MediaLineInfo mediaLineInfo;
-         //先处理当前媒体行是否存在
-         if (mediaLineInfoMap.containsKey(mId)) {
-             mediaLineInfo = mediaLineInfoMap.get(mId);
-         } else {
-             //如果是sdp创建的默认是sfu是接受者
-             mediaLineInfo = new MediaLineInfo(type, mId, false, true);
-             mediaLineInfoMap.put(mId, mediaLineInfo);
-             isAdd = true;
-         }
-
-         //处理当前媒体行所包含的ssrc，一个媒体行就是一组ssrc的mediaSsrcInfo
-         //TODO 暂时不考虑ssrc修改的问题
-         Map<Long, SSRC> ssrcMap = mediaDescription.getSsrcMap();
-         if (ssrcMap.isEmpty()) {
+     private void addWebrtcReadProcessor(MediaDescription remote) {
+         String mid = remote.getMId().id();
+         MediaLineInfo line = mediaLineInfoMap.computeIfAbsent(mid,
+                 ignored -> new MediaLineInfo(remote.getInfo().type(), mid, false, false));
+         //如果是对方创建的媒体行，按照对方媒体行的方向进行设置，否则是双向可收发
+         MediaDirectionType direction = remote.getMediaDirection() == null
+                 ? MediaDirectionType.SENDRECV : remote.getMediaDirection().type();
+         //是否允许服务端接受，就是发送端是否会发送数据
+         boolean receiving = remote.getInfo().port() != 0
+                 && (direction == MediaDirectionType.SENDONLY || direction == MediaDirectionType.SENDRECV);
+         line.setRejected(remote.getInfo().port() == 0);
+         MediaLineInfo.Info previousInfo = line.getReadInfo();
+         line.setReadOnly(receiving);
+         line.setReadInfo(null);
+         line.setReceiveExtensionManager(new ExtensionManager());
+         if (!receiving) {
              return;
          }
+         // 当前仍按 SDP 声明的 SSRC 分流；无 SSRC 时不发布虚假的活动轨道。
          MediaLineInfo.Info readInfo = new MediaLineInfo.Info();
-         readInfo.setSsrcMap(ssrcMap);
-         readInfo.setRtpPayloads(mediaDescription.getRtpPayloads());
-         readInfo.setSsrcGroups(mediaDescription.getSsrcGroups());
-         mediaDescription.getExtMap().forEach((id, extMap) ->
-                 ExtensionType.forValue(extMap.value())
-                         .ifPresent(extensionType -> mediaLineInfo.addExtension(new Extension(id, extensionType, type))));
-         mediaLineInfo.setReadInfo(readInfo);
-         if (isAdd) {
-             webrtcProcessorEvent.onAddWebrtcProducer(mediaLineInfo);
+         // 方向仍允许发送但未重申 SSRC 时，保留同 MID 已知关联；不能仅凭字段缺失判断停止。
+         boolean reuseSsrc = remote.getSsrcMap().isEmpty() && previousInfo != null;
+         readInfo.setSsrcMap(new LinkedHashMap<>(reuseSsrc ? previousInfo.getSsrcMap() : remote.getSsrcMap()));
+         readInfo.setRtpPayloads(new LinkedHashMap<>(remote.getRtpPayloads()));
+         readInfo.setSsrcGroups(new ArrayList<>(reuseSsrc ? previousInfo.getSsrcGroups() : remote.getSsrcGroups()));
+         remote.getExtMap().forEach((id, extMap) -> ExtensionType.forValue(extMap.value())
+                 .ifPresent(type -> line.getReceiveExtensionManager().put(new Extension(id, type, line.getMediaInfoType()))));
+         line.setReadInfo(readInfo);
+     }
+
+     /**
+      * 处理一轮完整的 Offer/Answer，再向媒体会话提交 MID 状态。
+      * 服务端在 Offer 冲突时保留自己的 Offer，由 Demo 回滚并重试本地变化。
+      * @param description 远端 SDP 及信令类型
+      * @throws IllegalArgumentException 媒体行身份、顺序或 SSRC 非法时抛出
+      * @throws IllegalStateException 无法生成有效应答时抛出
+      */
+     public void setRemoteDescription(RTCSessionDescriptionInit description) {
+         synchronized (lock) {
+             if (description.type() == RTCSdpType.OFFER
+                     && negotiationState == NegotiationState.HAVE_LOCAL_OFFER) {
+                 log.debug("本地Offer尚未确认，忽略冲突的远端Offer，等待远端回滚重试");
+                 return;
+             }
+             if (description.type() == RTCSdpType.ANSWER
+                     && negotiationState != NegotiationState.HAVE_LOCAL_OFFER) {
+                 log.warn("没有待确认的本地Offer，忽略迟到Answer");
+                 return;
+             }
+             SessionDescription remote = SdpParser.parse(description.sdp());
+             validateRemoteDescription(remote, description.type());
+             if (description.type() == RTCSdpType.OFFER) {
+                 negotiationState = NegotiationState.PROCESSING_REMOTE_OFFER;
+                 Map<String, MediaLineInfo> previous = mediaLineInfoMap;
+                 Map<String, MediaLineInfo> proposed;
+                 SessionDescription answer;
+                 String answerSdp;
+                 mediaLineInfoMap = copyMediaLines(previous);
+                 try {
+                     // 编码成功前只修改暂存媒体行，非法参数不能撤销上一轮有效发布。
+                     remote.getMediaDescriptions().forEach(this::addWebrtcReadProcessor);
+                     answer = createAnswer(remote);
+                     answerSdp = sessionDescriptionToWebrtcStr(answer);
+                     proposed = mediaLineInfoMap;
+                 } catch (Exception e) {
+                     log.error("生成远端Offer的应答失败，保留上一轮媒体状态", e);
+                     negotiationState = NegotiationState.STABLE;
+                     throw new IllegalStateException("无法生成远端Offer的应答", e);
+                 } finally {
+                     mediaLineInfoMap = previous;
+                 }
+                 try {
+                     applyMediaLines(proposed);
+                     setLocalDescription(answer);
+                     applyOutboundAnswer(remote);
+                     commitRemoteDescription(remote);
+                     webrtcProcessorEvent.onAnswer(new RTCSessionDescriptionInit(RTCSdpType.ANSWER, answerSdp));
+                 } finally {
+                     negotiationState = NegotiationState.STABLE;
+                 }
+             } else {
+                 // Answer 必须严格对应待确认 Offer，再提交上下行状态。
+                 remote.getMediaDescriptions().forEach(this::addWebrtcReadProcessor);
+                 applyOutboundAnswer(remote);
+                 commitRemoteDescription(remote);
+                 negotiationState = NegotiationState.STABLE;
+             }
+             sendOffer();
          }
      }
 
      /**
-      * 处理远端信令，并在 Answer 到达后提交已确认的下行发送范围。
-      * @param rtcSessionDescriptionInit 远端 SDP 及其信令类型
+      * 为暂存轨道生成与远端 Offer 对应的 Answer，限制方向和格式。
+      * @param remote 已校验的远端 Offer
+      * @return 与 Offer 同序且不包含额外媒体行的本地 Answer
+      * @throws Exception 本地媒体参数无法生成时抛出
       */
-     public void setRemoteDescription(RTCSessionDescriptionInit rtcSessionDescriptionInit) {
-         synchronized (lock) {
-             SessionDescription parse = SdpParser.parse(rtcSessionDescriptionInit.sdp());
-             setRemoteDescription(parse);
-             if (rtcSessionDescriptionInit.type() == RTCSdpType.OFFER) {
-                 try {
-                     SessionDescription answer = createLocalSessionDescription();
-                     setLocalDescription(answer);
-                     webrtcProcessorEvent.onAnswer(new RTCSessionDescriptionInit(RTCSdpType.ANSWER, sessionDescriptionToWebrtcStr(answer)));
-                 } catch (Exception e) {
-                     log.error(e.getMessage(), e);
-                 }
-             } else if (rtcSessionDescriptionInit.type() == RTCSdpType.ANSWER) {
-                 // Answer 只确认本轮已经发出的媒体行，不让尚未协商的新 Consumer 提前发送
-                 applyOutboundAnswer(parse);
-                 log.debug("接收到answer:{}", rtcSessionDescriptionInit.sdp());
+     private SessionDescription createAnswer(SessionDescription remote) throws Exception {
+         SessionDescription answer = createLocalSessionDescription();
+         Map<String, MediaDescription> descriptions = new LinkedHashMap<>();
+         answer.getMediaDescriptions().forEach(line -> descriptions.put(line.getMId().id(), line));
+         // RFC 3264 §6：Answer 只包含本轮 Offer 的媒体行，并保持相同顺序。
+         answer.setMediaDescriptions(remote.getMediaDescriptions().stream()
+                 .map(line -> descriptions.get(line.getMId().id())).toList());
+         answer.getBundle().getMid().retainAll(remote.getMediaDescriptions().stream()
+                 .map(line -> line.getMId().id()).toList());
+         for (MediaDescription offered : remote.getMediaDescriptions()) {
+             MediaDescription accepted = descriptions.get(offered.getMId().id());
+             MediaDirectionType direction = offered.getMediaDirection() == null
+                     ? MediaDirectionType.SENDRECV : offered.getMediaDirection().type();
+             boolean send = mediaLineInfoMap.get(offered.getMId().id()).isSendOnly()
+                     && offered.getInfo().port() != 0
+                     && (direction == MediaDirectionType.RECVONLY || direction == MediaDirectionType.SENDRECV);
+             boolean receive = mediaLineInfoMap.get(offered.getMId().id()).isReadOnly();
+             accepted.setMediaDirection(new MediaDirection(send
+                     ? (receive ? MediaDirectionType.SENDRECV : MediaDirectionType.SENDONLY)
+                     : (receive ? MediaDirectionType.RECVONLY : MediaDirectionType.INACTIVE)));
+             // Answer 不引入对端未提供的 PT，沿用对端实际提供的格式参数。
+             accepted.getRtpPayloads().entrySet().removeIf(entry -> {
+                 RtpPayload source = offered.getRtpPayloads().get(entry.getKey());
+                 RtpPayload supported = entry.getValue();
+                 return source == null || !source.getEncodingName().equalsIgnoreCase(supported.getEncodingName())
+                         || source.getClockRate() != supported.getClockRate()
+                         || !Objects.equals(source.getChannels(), supported.getChannels())
+                         || !Objects.equals(source.getFmtp(), supported.getFmtp());
+             });
+             if (accepted.getRtpPayloads().isEmpty()) {
+                 log.warn("远端媒体行没有当前统一PT表支持的格式，mid:{}", offered.getMId().id());
+                 throw new IllegalArgumentException("媒体行没有可协商的格式");
              }
-
-             isSend = true;
-             sendOffer();
+             accepted.getRtpPayloads().replaceAll((pt, payload) -> offered.getRtpPayloads().get(pt));
+             MediaLineInfo negotiated = mediaLineInfoMap.get(offered.getMId().id());
+             if (negotiated.getReadInfo() != null) {
+                 negotiated.getReadInfo().setRtpPayloads(new LinkedHashMap<>(accepted.getRtpPayloads()));
+             }
+             if (!send) {
+                 accepted.setSsrcMap(new LinkedHashMap<>());
+                 accepted.setSsrcGroups(new ArrayList<>());
+                 accepted.setMsid(null);
+             }
          }
-
-
+         return answer;
      }
 
+     /**
+      * 提交暂存轨道的接收状态，保留现有上下文对象供 Producer 和 Consumer 使用。
+      * @param proposed 本轮生成 Answer 时使用的媒体行
+      */
+     private void applyMediaLines(Map<String, MediaLineInfo> proposed) {
+         proposed.forEach((mid, line) -> {
+             MediaLineInfo existing = mediaLineInfoMap.get(mid);
+             if (existing == null) {
+                 mediaLineInfoMap.put(mid, line);
+             } else {
+                 existing.setReadOnly(line.isReadOnly());
+                 existing.setReadInfo(line.getReadInfo());
+                 existing.setRejected(line.isRejected());
+                 existing.setReceiveExtensionManager(line.getReceiveExtensionManager());
+             }
+         });
+     }
+
+     /**
+      * 复制待协商媒体行，避免生成 Answer 失败时污染正在使用的媒体上下文。
+      * @param previous 上一轮媒体行
+      * @return 独立媒体行集合，已确认格式及下行参数保持原对象引用
+      */
+     private Map<String, MediaLineInfo> copyMediaLines(Map<String, MediaLineInfo> previous) {
+         Map<String, MediaLineInfo> copies = new LinkedHashMap<>();
+         previous.forEach((mid, line) -> {
+             MediaLineInfo copy = new MediaLineInfo(line.getMediaInfoType(), mid, line.isSendOnly(), line.isReadOnly());
+             copy.setRejected(line.isRejected());
+             copy.setSendInfo(line.getSendInfo());
+             copy.setReadInfo(line.getReadInfo());
+             copy.setAcceptedSendPayloads(line.getAcceptedSendPayloads());
+             copy.setAcceptedSendExtensions(line.getAcceptedSendExtensions());
+             copy.setExtensionManager(line.getExtensionManager());
+             copy.setReceiveExtensionManager(line.getReceiveExtensionManager());
+             copies.put(mid, copy);
+         });
+         return copies;
+     }
+
+     /**
+      * 校验整轮媒体行身份与 SSRC，不允许半轮更新或静默覆盖另一条轨道。
+      * @param remote 远端会话描述
+      * @param type Offer 或 Answer
+      * @throws IllegalArgumentException 媒体行顺序、类型或 SSRC 非法时抛出
+      */
+     private void validateRemoteDescription(SessionDescription remote, RTCSdpType type) {
+         List<String> mids = new ArrayList<>();
+         Set<Long> ssrcs = new HashSet<>();
+         for (MediaDescription line : remote.getMediaDescriptions()) {
+             if (line.getInfo() == null) {
+                 log.warn("远端SDP缺少媒体行基本参数");
+                 throw new IllegalArgumentException("媒体行必须提供有效媒体参数");
+             }
+             if (line.getMId() == null || line.getMId().id() == null || line.getMId().id().isBlank()
+                     || mids.contains(line.getMId().id())) {
+                 log.warn("远端SDP缺少MID或包含重复MID");
+                 throw new IllegalArgumentException("媒体行MID必须唯一且非空");
+             }
+             String mid = line.getMId().id();
+             mids.add(mid);
+             if (type == RTCSdpType.ANSWER && mids.size() <= localSessionDescription.getMediaDescriptions().size()) {
+                 MediaDescription offered = localSessionDescription.getMediaDescriptions().get(mids.size() - 1);
+                 validateAnswerDirection(offered, line);
+             }
+             MediaLineInfo previous = mediaLineInfoMap.get(mid);
+             if (previous != null && previous.getMediaInfoType() != line.getInfo().type()) {
+                 log.warn("远端试图改变已有媒体行类型，mid:{}", mid);
+                 throw new IllegalArgumentException("不能改变已有MID的媒体类型");
+             }
+             MediaDirectionType direction = line.getMediaDirection() == null
+                     ? MediaDirectionType.SENDRECV : line.getMediaDirection().type();
+             if (line.getInfo().port() != 0
+                     && (direction == MediaDirectionType.SENDONLY || direction == MediaDirectionType.SENDRECV)) {
+                 for (Long ssrc : line.getSsrcMap().keySet()) {
+                     if (ssrc < 0 || ssrc > 0xFFFFFFFFL || !ssrcs.add(ssrc)) {
+                         log.warn("远端媒体SSRC越界或被多条轨道复用，mid:{}, ssrc:{}", mid, ssrc);
+                         throw new IllegalArgumentException("媒体SSRC必须有效且不跨轨道重复");
+                     }
+                 }
+             }
+         }
+         boolean hasIce = remote.getMediaDescriptions().stream().anyMatch(line -> line.getIceInfo() != null
+                 && line.getIceInfo().getUfrag() != null && line.getIceInfo().getPwd() != null);
+         if (!hasIce && localIceInfo.getRemoteIceInfo() == null) {
+             log.warn("初始远端SDP缺少有效ICE参数");
+             throw new IllegalArgumentException("初始协商必须提供ICE参数");
+         }
+         List<String> expected = type == RTCSdpType.ANSWER
+                 ? localSessionDescription.getMediaDescriptions().stream().map(line -> line.getMId().id()).toList()
+                 : negotiatedMids;
+         if (mids.isEmpty() || mids.size() < expected.size()
+                 || !mids.subList(0, expected.size()).equals(expected)
+                 || (type == RTCSdpType.ANSWER && mids.size() != expected.size())) {
+             log.warn("远端SDP删除、重排或额外应答媒体行，type:{}, expected:{}, actual:{}", type, expected, mids);
+             throw new IllegalArgumentException("媒体行必须保持已协商顺序");
+         }
+     }
+
+     /**
+      * 校验 Answer 不能扩大本地 Offer 的发送或接收方向。
+      * @param offered 本轮本地 Offer 媒体行
+      * @param answered 远端 Answer 对应媒体行
+      * @throws IllegalArgumentException Answer 方向超出 Offer 时抛出
+      */
+     private void validateAnswerDirection(MediaDescription offered, MediaDescription answered) {
+         MediaDirectionType local = offered.getMediaDirection().type();
+         MediaDirectionType remote = answered.getMediaDirection() == null
+                 ? MediaDirectionType.SENDRECV : answered.getMediaDirection().type();
+         boolean remoteSends = remote == MediaDirectionType.SENDONLY || remote == MediaDirectionType.SENDRECV;
+         boolean remoteReceives = remote == MediaDirectionType.RECVONLY || remote == MediaDirectionType.SENDRECV;
+         boolean localSends = local == MediaDirectionType.SENDONLY || local == MediaDirectionType.SENDRECV;
+         boolean localReceives = local == MediaDirectionType.RECVONLY || local == MediaDirectionType.SENDRECV;
+         if (answered.getInfo().port() != 0 && ((remoteSends && !localReceives) || (remoteReceives && !localSends))) {
+             log.warn("Answer方向超出Offer，mid:{}, offered:{}, answered:{}", offered.getMId().id(), local, remote);
+             throw new IllegalArgumentException("Answer方向超出Offer允许范围");
+         }
+     }
+
+     /**
+      * 保存本轮远端描述并更新 ICE 参数及媒体发布、订阅关系，只在完整媒体行更新后回调。
+      * @param remote 已校验并应用的远端描述
+      */
+     private void commitRemoteDescription(SessionDescription remote) {
+         this.remoteSessionDescription = remote;
+         negotiatedMids = remote.getMediaDescriptions().stream().map(line -> line.getMId().id()).toList();
+         // BUNDLE 中被拒绝的首行可能不携带 ICE，优先采用仍有完整凭据的媒体行。
+         remote.getMediaDescriptions().stream().map(MediaDescription::getIceInfo)
+                 .filter(Objects::nonNull).filter(ice -> ice.getUfrag() != null && ice.getPwd() != null)
+                 .findFirst().ifPresent(localIceInfo::setRemoteIceInfo);
+         webrtcProcessorEvent.onIceInfo(localIceInfo.getLocalIceInfo(), localIceInfo.getRemoteIceInfo());
+         webrtcProcessorEvent.onRemoteMediaLinesParsed(this);
+     }
 
      /**
       * 按本轮本地 Offer 和远端 Answer 更新下行发送范围。
@@ -436,7 +676,7 @@
          }
          for (MediaDescription offered : localSessionDescription.getMediaDescriptions()) {
              MediaLineInfo line = mediaLineInfoMap.get(offered.getMId().id());
-             if (line == null || line.getSendInfo() == null) {
+             if (line == null || line.getSendInfo() == null || !line.isSendOnly()) {
                  continue;
              }
              // 整体替换确认结果，避免被拒绝或删除的格式、扩展在重新协商后残留。
@@ -448,7 +688,9 @@
                  }
                  MediaDirectionType direction = remote.getMediaDirection() == null
                          ? MediaDirectionType.SENDRECV : remote.getMediaDirection().type();
-                 if (remote.getInfo().port() == 0 || remote.getInfo().type() != offered.getInfo().type()
+                 MediaDirectionType offeredDirection = offered.getMediaDirection().type();
+                 if ((offeredDirection != MediaDirectionType.SENDONLY && offeredDirection != MediaDirectionType.SENDRECV)
+                         || remote.getInfo().port() == 0 || remote.getInfo().type() != offered.getInfo().type()
                          || (direction != MediaDirectionType.RECVONLY
                          && direction != MediaDirectionType.SENDRECV)) {
                      log.debug("下行媒体行未获准发送，mid:{}", line.getMid());
@@ -486,18 +728,12 @@
       *
       * @param remoteSessionDescription 远程会话描述对象，包含多个媒体流和其配置的详细信息，
       *                                 例如ICE信息、媒体行信息等。
+      * @throws IllegalArgumentException 媒体行身份、顺序或参数非法时抛出
+      * @throws IllegalStateException 无法生成有效应答时抛出
       */
      public void setRemoteDescription(SessionDescription remoteSessionDescription) {
-         this.remoteSessionDescription = remoteSessionDescription;
-         this.localIceInfo.setRemoteIceInfo(remoteSessionDescription.getMediaDescriptions().getFirst().getIceInfo());
-         List<MediaDescription> mediaDescriptionList = remoteSessionDescription.getMediaDescriptions();
-         for (MediaDescription mediaDescription : mediaDescriptionList) {
-             addWebrtcReadProcessor(mediaDescription);
-         }
-         webrtcProcessorEvent.onIceInfo(localIceInfo.getLocalIceInfo(), localIceInfo.getRemoteIceInfo());
-
-
-         webrtcProcessorEvent.onRemoteMediaLinesParsed(this);
+         setRemoteDescription(new RTCSessionDescriptionInit(RTCSdpType.OFFER,
+                 sessionDescriptionToWebrtcStr(remoteSessionDescription)));
 
      }
 
@@ -507,24 +743,15 @@
       * 此方法会处理传入的本地会话描述并更新相应的媒体流信息。
       *
       * @param localSessionDescription 传入的本地会话描述对象。包含了媒体描述信息，
-      *                                用于更新媒体行的发送信息（如SSRC映射、RTP负载类型和SSRC组）。
+      *                                用于更新媒体行的发送格式，不改变消费者版本持有的 SSRC。
       */
      public void setLocalDescription(SessionDescription localSessionDescription) {
          this.localSessionDescription = localSessionDescription;
-         List<MediaDescription> mediaDescriptionList = localSessionDescription.getMediaDescriptions();
-         //TODO 暂时遗留 这里应该将数据结构化 。不应该直接使用
-         for (MediaDescription mediaDescription : mediaDescriptionList) {
-             String mId = mediaDescription.getMId().id();
-             MediaLineInfo mediaLineInfo;
-             //先处理当前媒体行是否存在
-             if (mediaLineInfoMap.containsKey(mId)) {
-                 mediaLineInfo = mediaLineInfoMap.get(mId);
-                 MediaLineInfo.Info sendInfo = mediaLineInfo.getSendInfo();
-                 if (sendInfo != null) {
-                     sendInfo.setSsrcMap(mediaDescription.getSsrcMap());
-                     sendInfo.setRtpPayloads(mediaDescription.getRtpPayloads());
-                     sendInfo.setSsrcGroups(mediaDescription.getSsrcGroups());
-                 }
+         // 下行 SSRC 属于消费者版本，不能被 inactive Answer 中的空 SSRC 覆盖。
+         for (MediaDescription description : localSessionDescription.getMediaDescriptions()) {
+             MediaLineInfo line = mediaLineInfoMap.get(description.getMId().id());
+             if (line != null && line.getSendInfo() != null) {
+                 line.getSendInfo().setRtpPayloads(description.getRtpPayloads());
              }
          }
      }
@@ -704,9 +931,6 @@
           */
          void onAnswer(RTCSessionDescriptionInit answer);
 
-
-         void onAddWebrtcProducer(MediaLineInfo mediaInfo);
-
          void onRemoteMediaLinesParsed(MediaContext mediaContext);
 
 
@@ -725,7 +949,8 @@
 
          @Override
          public Collection<InboundMediaContext.InboundMediaLineContext> getInboundMediaLines() {
-             return mediaLineInfoMap.values().stream().filter(MediaLineInfo::isReadOnly)
+             return mediaLineInfoMap.values().stream().filter(line -> line.isReadOnly()
+                             && line.getReadInfo() != null && !line.getReadInfo().getSsrcMap().isEmpty())
                      .map(MediaLineInfo::getInboundContext)
                      .collect(Collectors.toSet());
          }
@@ -755,6 +980,59 @@
                  sendOffer();
              }
              return mediaLineInfo.getMid();
+         }
+
+         /**
+          * 复用同一源轨道停用后的下行 MID，已被远端拒绝的媒体行不复用。
+          * @param mediaInfoType 媒体类型
+          * @param info 新消费者的下行参数
+          * @param sourceSessionId 源会话标识
+          * @param sourceMid 源轨道 MID
+          * @return 下行媒体行 MID
+          */
+         @Override
+         public String addSendMediaLineInfo(MediaInfoType mediaInfoType, MediaLineInfo.Info info,
+                                            String sourceSessionId, String sourceMid) {
+             synchronized (lock) {
+                 SourceTrack key = new SourceTrack(sourceSessionId, sourceMid);
+                 String previousMid = sourceTrackMids.get(key);
+                 MediaLineInfo previous = mediaLineInfoMap.get(previousMid);
+                 if (previous != null && !previous.isSendOnly() && !previous.isRejected()) {
+                     previous.setSendInfo(info);
+                     previous.setSendOnly(true);
+                     previous.setAcceptedSendPayloads(Map.of());
+                     previous.setAcceptedSendExtensions(new ExtensionManager());
+                     isUpdateMediaLine = true;
+                     sendOffer();
+                     return previousMid;
+                 }
+                 String mid = addSendMediaLineInfo(mediaInfoType, info);
+                 sourceTrackMids.put(key, mid);
+                 return mid;
+             }
+         }
+
+         /**
+          * 停止一个消费者版本并请求协商，保留已出现的媒体行。
+          * @param mid 下行 MID
+          * @param expectedSsrc 关闭版本的 SSRC
+          */
+         @Override
+         public void stopSendMediaLine(String mid, long expectedSsrc) {
+             synchronized (lock) {
+                 MediaLineInfo line = mediaLineInfoMap.get(mid);
+                 if (line == null || !line.isSendOnly() || line.getSendInfo() == null
+                         || !line.getSendInfo().getSsrcMap().containsKey(expectedSsrc)) {
+                     return;
+                 }
+                 // 先撤销发送许可，排队的 RTP 不能等到 Answer 后才停止。
+                 line.setSendOnly(false);
+                 line.setSendInfo(null);
+                 line.setAcceptedSendPayloads(Map.of());
+                 line.setAcceptedSendExtensions(new ExtensionManager());
+                 isUpdateMediaLine = true;
+                 sendOffer();
+             }
          }
 
          @Override

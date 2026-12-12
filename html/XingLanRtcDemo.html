@@ -28,13 +28,18 @@
 <h3>选择摄像头</h3>
 <button id="applyNodeButton">申请node节点</button>
 <label for="cameraSelect">选择摄像头</label><select id="cameraSelect"></select>
-<button id="switchCameraButton">切换摄像头/生成Offer</button>
+<button id="switchCameraButton" data-media-action>发布/切换/恢复摄像头</button>
+<button id="stopCameraButton" data-media-action>停止视频发布</button>
+<span id="videoPublishingState">视频：未发布</span>
 <button id="printSsrcButton">获取发送/接收 SSRC</button>
 <button id="printSdpButton">打印SDP</button>
 <h3>选择麦克风</h3>
 <label for="micSelect">选择麦克风</label>
 <select id="micSelect"></select>
-<button id="switchMicButton">切换麦克风/生成Offer</button>
+<button id="switchMicButton" data-media-action>发布/切换/恢复麦克风</button>
+<button id="stopMicButton" data-media-action>停止音频发布</button>
+<span id="audioPublishingState">音频：未发布</span>
+<p id="operationStatus" role="status"></p>
 
 <h3>远端音频</h3>
 <div id="remoteAudiosContainer"></div>

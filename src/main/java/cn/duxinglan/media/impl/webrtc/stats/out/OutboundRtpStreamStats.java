@@ -45,7 +45,7 @@
   * - clockRate：当前媒体的时钟速率，用于时间戳转换（如 90000 或 48000）。
   * <p>
   * 核心方法：
-  * - onRtpPacket：接受一个 RTP 数据包并更新统计计数及时间戳。
+  * - onRtpPacket：接收一个 RTP 数据包并更新统计计数及时间戳。
   * - ntpNow64：计算当前时间的 NTP 时间戳（RFC 标准）。
   * - generatedSenderReportSnapshot：生成一个包含重要信息的 Sender Report 快照。
   * <p>

@@ -1,69 +1,79 @@
 /** 页面设备选择、本地预览和远端播放器。 */
 export function showRemoteTrack(event) {
-    if (event.track.kind === "video") {
-        let stream;
-
-        if (event.streams && event.streams.length > 0) {
-            stream = event.streams[0];
+    const track = event.track;
+    const trackId = track.id;
+    const kind = track.kind;
+    const containerId = kind === "video" ? "remoteVideosContainer" : "remoteAudiosContainer";
+    let wrapper = document.querySelector(`.${kind}-wrapper[data-track-id="${trackId}"]`);
+    const stream = event.streams?.[0] || new MediaStream([track]);
+    if (!wrapper) {
+        wrapper = document.createElement("div");
+        wrapper.className = `${kind}-wrapper`;
+        wrapper.dataset.trackId = trackId;
+        const player = document.createElement(kind);
+        player.autoplay = true;
+        if (kind === "video") {
+            player.playsInline = true;
+            player.style.width = "300px";
         } else {
-            stream = new MediaStream([event.track]);
+            player.controls = true;
         }
-
-        const trackId = event.track.id;
-
-        let wrapper = document.querySelector(
-            `.video-wrapper[data-track-id="${trackId}"]`
-        );
-
-        if (!wrapper) {
-            wrapper = document.createElement("div");
-            wrapper.className = "video-wrapper";
-            wrapper.dataset.trackId = trackId;
-
-            const video = document.createElement("video");
-            video.autoplay = true;
-            video.playsInline = true;
-            video.style.width = "300px";
-            video.srcObject = stream;
-
+        wrapper.appendChild(player);
+        if (kind === "video") {
             const info = document.createElement("div");
             info.className = "ssrc-info";
             info.innerText = "SSRC: -";
-
-            wrapper.appendChild(video);
             wrapper.appendChild(info);
+        }
+        document.getElementById(containerId).appendChild(wrapper);
+    }
+    const player = wrapper.querySelector(kind);
+    // 其他轨道重新协商时保留已有播放器的流，避免音视频被无谓重载。
+    if (!player.srcObject?.getTracks().includes(track)) {
+        player.srcObject = stream;
+    }
+}
 
-            document
-                .getElementById("remoteVideosContainer")
-                .appendChild(wrapper);
+// 以协商方向判断停止订阅；不把临时静音或网络抖动当成永久停止。
+export function syncRemoteTracks(transceivers, remoteDescription) {
+    const publishedMids = new Set();
+    for (const section of (remoteDescription?.sdp || "").split(/(?=^m=)/m)) {
+        const mid = section.match(/^a=mid:(.+)$/m)?.[1].trim();
+        if (mid && /^a=(msid:|ssrc:)/m.test(section)) {
+            publishedMids.add(mid);
         }
     }
-
-    if (event.track.kind === "audio") {
-        const stream = event.streams[0] || new MediaStream([event.track]);
-        const trackId = event.track.id;
-
-        let wrapper = document.querySelector(
-            `.audio-wrapper[data-track-id="${trackId}"]`
-        );
-
-        if (!wrapper) {
-            wrapper = document.createElement("div");
-            wrapper.className = "audio-wrapper";
-            wrapper.dataset.trackId = trackId;
-
-            const audio = document.createElement("audio");
-            audio.autoplay = true;
-            audio.controls = true;
-            audio.srcObject = stream;
-
-            wrapper.appendChild(audio);
-            document
-                .getElementById("remoteAudiosContainer")
-                .appendChild(wrapper);
+    const activeTrackIds = new Set();
+    for (const transceiver of transceivers) {
+        if (publishedMids.has(transceiver.mid)
+                && (transceiver.currentDirection === "recvonly" || transceiver.currentDirection === "sendrecv")) {
+            const track = transceiver.receiver.track;
+            activeTrackIds.add(track.id);
+            showRemoteTrack({track, streams: []});
         }
     }
+    for (const wrapper of document.querySelectorAll("#remoteVideosContainer .video-wrapper, #remoteAudiosContainer .audio-wrapper")) {
+        if (!activeTrackIds.has(wrapper.dataset.trackId)) {
+            wrapper.querySelector("video, audio").srcObject = null;
+            wrapper.remove();
+        }
+    }
+}
 
+export function showPublishingState(kind, publishing, mid) {
+    const label = kind === "video" ? "视频" : "音频";
+    document.getElementById(`${kind}PublishingState`).textContent =
+        `${label}：${publishing ? "发布中" : "未发布"}${mid == null ? "" : `（MID ${mid}）`}`;
+}
+
+export function showError(error) {
+    console.error(error);
+    document.getElementById("operationStatus").textContent = error.message || String(error);
+}
+
+export function setMediaBusy(busy) {
+    document.querySelectorAll("[data-media-action]").forEach(button => button.disabled = busy);
+    document.getElementById("operationStatus").textContent = busy ? "正在处理，请稍候…" : "";
 }
 
 export function showLocalPreview(stream) {

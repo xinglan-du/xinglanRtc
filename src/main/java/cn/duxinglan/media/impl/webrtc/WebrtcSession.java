@@ -26,6 +26,7 @@
  import cn.duxinglan.media.impl.context.InboundMediaContext;
  import cn.duxinglan.media.impl.context.MediaContext;
  import cn.duxinglan.media.impl.context.OutboundMediaContext;
+ import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.PsFbRtcpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.RtcpGroupPacket;
@@ -88,6 +89,20 @@
      private final Map<Long, Producer> producers = new ConcurrentHashMap<>();
 
      /**
+      * 按会话内 MID 登记发布版本，生命周期仅由所属媒体执行器管理。
+      */
+     private final Map<String, PublishedTrack> publishedTracks = new LinkedHashMap<>();
+
+     /**
+      * 保存发布时的参数副本，重新协商时不与可变媒体上下文一起变化。
+      *
+      * @param producer 当前发布版本
+      * @param info     当前发布版本的独立协商参数
+      */
+     private record PublishedTrack(WebrtcProducer producer, MediaLineInfo.Info info) {
+     }
+
+     /**
       * 表示一个线程安全的消费者集合，用于管理会话中的所有 {@code Consumer} 实例。
       * <ul>
       * - 键为 {@code Long} 类型，通常用于表示消费者的唯一标识符（例如 SSRC）。
@@ -117,10 +132,10 @@
      private Router router;
 
      /**
-      * 表示会话事件的接口，用于在处理会话中媒体线路添加或修改时的事件回调。
+      * 表示会话事件的接口，用于在处理会话中SDP 媒体行添加或修改时的事件回调。
       * <p>
       * 该字段是不可变的，用于管理和触发会话中的相关事件操作。
-      * 它是 WebrtcSession 类的关键依赖，在某些操作（如添加或转换媒体线路信息）中
+      * 它是 WebrtcSession 类的关键依赖，在某些操作（如添加或转换SDP 媒体行信息）中
       * 扮演委托者的角色。
       */
      private final SessionEvent sessionEvent;
@@ -145,22 +160,38 @@
      private @Nullable MediaPacketSender mediaPacketSender;
 
 
-     /** 保护任务接纳与关闭任务的提交顺序，不在锁内执行媒体业务。 */
+     /**
+      * 保护任务接纳与关闭任务的提交顺序，不在锁内执行媒体业务。
+      */
      private final Object submissionLock = new Object();
-     /** 会话是否已停止接纳新任务，供跨线程入口快速检查。 */
+     /**
+      * 会话是否已停止接纳新任务，供跨线程入口快速检查。
+      */
      private volatile boolean closed;
-     /** 待处理媒体任务数量（包含执行中的任务），限制为 1024。 */
+     /**
+      * 待处理媒体任务数量（包含执行中的任务），限制为 1024。
+      */
      private final AtomicInteger pendingPackets = new AtomicInteger();
-     /** 待处理控制任务数量，独立预留 256 个位置。 */
+     /**
+      * 待处理控制任务数量，独立预留 256 个位置。
+      */
      private final AtomicInteger pendingControls = new AtomicInteger();
-     /** RR 定时任务，仅由会话执行器创建和取消。 */
+     /**
+      * RR 定时任务，仅由会话执行器创建和取消。
+      */
      private ScheduledFuture<?> receiverReportFuture;
-     /** SR 定时任务，仅由会话执行器创建和取消。 */
+     /**
+      * SR 定时任务，仅由会话执行器创建和取消。
+      */
      private ScheduledFuture<?> senderReportFuture;
-     /** 关闭清理完成通知，调用方不得在媒体执行器中等待。 */
+     /**
+      * 关闭清理完成通知，调用方不得在媒体执行器中等待。
+      */
      private final CompletableFuture<Void> closeFuture = new CompletableFuture<>();
 
-     /** 在已绑定传输后启动报告任务，避免构造阶段发布未初始化的会话。 */
+     /**
+      * 在已绑定传输后启动报告任务，避免构造阶段发布未初始化的会话。
+      */
      private void startReports() {
          if (closed || receiverReportFuture != null) return;
          receiverReportFuture = mediaExecutor.scheduleAtFixedRate(
@@ -171,6 +202,7 @@
 
      /**
       * 隔离周期任务异常，避免某次报告失败永久停止调度。
+      *
       * @param type 报告类型
       * @param task 报告生成逻辑
       */
@@ -183,10 +215,12 @@
          }
      }
 
-     /** 在所属会话执行器内读取上行统计并生成 RR。 */
+     /**
+      * 在所属会话执行器内读取上行统计并生成 RR。
+      */
      private void sendReceiverReport() {
          List<RtcpPacket> rtcpPackets = new ArrayList<>();
-         //对于服务器生产者是接受数据的发送RR
+         //对于服务器生产者是接收上行媒体数据的一方，需要向发布端发送 RR
          Collection<Producer> uniqueProducers = new HashSet<>(producers.values());
 
          for (Producer value : uniqueProducers) {
@@ -201,7 +235,9 @@
          }
      }
 
-     /** 在所属会话执行器内读取下行统计并生成 SR。 */
+     /**
+      * 在所属会话执行器内读取下行统计并生成 SR。
+      */
      private void sendSenderReport() {
          Collection<Consumer> uniqueConsumers = new HashSet<>(consumers.values());
          List<RtcpPacket> rtcpPackets = new ArrayList<>();
@@ -221,7 +257,8 @@
 
      /**
       * 创建固定执行器上的会话，定时任务在绑定发送器后启动。
-      * @param sessionEvent 媒体协商上下文提供方
+      *
+      * @param sessionEvent  媒体协商上下文提供方
       * @param mediaExecutor 生命周期内固定的媒体执行器
       */
      public WebrtcSession(SessionEvent sessionEvent, EventExecutor mediaExecutor) {
@@ -239,6 +276,7 @@
 
      /**
       * 在所属执行器同步处理已解密的 RTP，借用输入引用。
+      *
       * @param rtpPacket 当前任务持有的 RTP 包
       */
      @Override
@@ -259,6 +297,7 @@
 
      /**
       * 在所属执行器同步路由已解析 RTCP，处理后不保留报文视图。
+      *
       * @param rtcpPackets 已解析的组包
       */
      @Override
@@ -284,7 +323,9 @@
          }
      }
 
-     /** 停止接纳任务，并在已接纳任务之后取消定时任务及释放媒体关系。 */
+     /**
+      * 停止接纳任务，并在已接纳任务之后取消定时任务及释放媒体关系。
+      */
      @Override
      public void release() {
          synchronized (submissionLock) {
@@ -303,6 +344,7 @@
                          }
                          consumers.clear();
                          producers.clear();
+                         publishedTracks.clear();
                          mediaPacketSender = null;
                          channelContext = null;
                          closeFuture.complete(null);
@@ -318,7 +360,9 @@
          }
      }
 
-     /** @return 会话关闭清理完成的异步结果 */
+     /**
+      * @return 会话关闭清理完成的异步结果
+      */
      public CompletionStage<Void> closeCompletion() {
          return closeFuture;
      }
@@ -326,7 +370,8 @@
 
      /**
       * 将媒体路由绑定到所属会话执行器。
-      * @param router 媒体拓扑路由
+      *
+      * @param router 管理媒体发布、订阅和转发关系的路由器
       */
      @Override
      public void addRouter(Router router) {
@@ -361,6 +406,7 @@
 
      /**
       * 串行更新当前媒体通道。
+      *
       * @param channelContext 新通道
       */
      @Override
@@ -370,6 +416,7 @@
 
      /**
       * 串行移除当前通道，旧通道的迟到事件不影响新通道。
+      *
       * @param channelContext 待移除通道
       */
      @Override
@@ -384,33 +431,53 @@
 
 
      /**
-      * 处理解析后的媒体线路信息。
-      * 针对上行媒体流创建 {@link WebrtcProducer} 实例，并将其与相应的 SSRC 进行映射。
+      * 按 MID 对比全量协商结果，撤销停止或参数变化的旧发布，再建立新版本。
       *
-      * @param mediaContext 媒体上下文对象，包含入站和出站媒体的元数据及配置信息。
-      *                     用于获取入站媒体上下文及相关媒体线路数据。
+      * @param mediaContext 已确认的完整媒体上下文
       */
      public void onMediaLinesParsed(MediaContext mediaContext) {
-         if (closed) return;
+         if (closed) {
+             return;
+         }
          if (!inMediaThread()) {
              log.warn("媒体协商更新不在所属执行器，sessionId:{}", sessionId);
              return;
          }
-         //在这里需要将客户端上行的媒体进行处理，对于sfu来说属于上行
          InboundMediaContext inboundMediaContext = mediaContext.getInboundMediaContext();
-         Collection<InboundMediaContext.InboundMediaLineContext> inboundMediaLines = inboundMediaContext.getInboundMediaLines();
-         for (InboundMediaContext.InboundMediaLineContext inboundMediaLineContext : inboundMediaLines) {
-             long mainSsrc = inboundMediaLineContext.getMainSsrc();
-             if (producers.containsKey(mainSsrc)) {
+         Map<String, InboundMediaContext.InboundMediaLineContext> activeLines = new LinkedHashMap<>();
+         for (InboundMediaContext.InboundMediaLineContext line : inboundMediaContext.getInboundMediaLines()) {
+             activeLines.put(line.getMid(), line);
+         }
+         // 先移除旧 SSRC 和路由，保证迟到数据不会进入恢复后的发布版本。
+         for (String mid : new ArrayList<>(publishedTracks.keySet())) {
+             PublishedTrack published = publishedTracks.get(mid);
+             InboundMediaContext.InboundMediaLineContext current = activeLines.get(mid);
+             if (current == null || !published.info().equals(current.getInfo())) {
+                 publishedTracks.remove(mid);
+                 producers.values().removeIf(producer -> producer == published.producer());
+                 if (router != null) {
+                     router.unpublish(sessionId, published.producer());
+                 }
+                 published.producer().close();
+                 log.info("撤销媒体发布，sessionId:{}, mid:{}", sessionId, mid);
+             }
+         }
+         for (InboundMediaContext.InboundMediaLineContext line : activeLines.values()) {
+             if (publishedTracks.containsKey(line.getMid())) {
                  continue;
              }
-             WebrtcProducer webrtcProducer = new WebrtcProducer(inboundMediaContext, inboundMediaLineContext, this, this);
-             producers.put(mainSsrc, webrtcProducer);
-             if (router != null) router.publish(sessionId, webrtcProducer);
-
+             MediaLineInfo.Info snapshot = CacheModel.getObjectMapper().convertValue(line.getInfo(), MediaLineInfo.Info.class);
+             WebrtcProducer producer = new WebrtcProducer(inboundMediaContext, line, this, this);
+             publishedTracks.put(line.getMid(), new PublishedTrack(producer, snapshot));
+             // 主媒体流和 RTX 都按协商 SSRC 进入同一条 MID 轨道。
+             for (long ssrc : line.getAllSsrc()) {
+                 producers.put(ssrc, producer);
+             }
+             if (router != null) {
+                 router.publish(sessionId, producer);
+             }
          }
      }
-
 
      /**
       * 根据输入的媒体流创建一个 MediaSink 对象。
@@ -430,20 +497,27 @@
              log.warn("拒绝跨线程同步创建消费者，sessionId:{}", sessionId);
              return null;
          }
-         if (mediaStream instanceof WebrtcProducer webrtcProducer && webrtcProducer.inOwnerThread()) {
-             return createConsumer(webrtcProducer.getMediaInfoType(), webrtcProducer.copyInfo());
+         if (mediaStream instanceof WebrtcProducer webrtcProducer) {
+             if (webrtcProducer.inOwnerThread()) {
+                 return createConsumer(webrtcProducer.getMediaInfoType(), webrtcProducer.copyInfo(),
+                         webrtcProducer.getSourceSessionId(), webrtcProducer.getMid());
+             }
          }
          return null;
      }
 
      /**
       * 先在源会话复制协商数据，再在目标会话创建消费者，不阻塞任一执行器。
+      *
       * @param mediaStream 已发布媒体流
       * @return 消费者异步创建结果
       */
      @Override
      public CompletionStage<MediaSink> createMediaSinkAsync(MediaStream mediaStream) {
-         if (!(mediaStream instanceof WebrtcProducer producer)) return CompletableFuture.completedFuture(null);
+         if (!(mediaStream instanceof WebrtcProducer)) {
+             return CompletableFuture.completedFuture(null);
+         }
+         WebrtcProducer producer = (WebrtcProducer) mediaStream;
          CompletableFuture<MediaSink> result = new CompletableFuture<>();
          producer.describeAsync().whenComplete((description, failure) -> {
              if (failure != null) {
@@ -452,7 +526,8 @@
              }
              boolean submitted = executeMediaTask("创建消费者", () -> {
                  try {
-                     result.complete(closed ? null : createConsumer(description.type(), description.info()));
+                     result.complete(closed ? null : createConsumer(description.type(), description.info(),
+                             description.sourceSessionId(), description.mid()));
                  } catch (Exception e) {
                      log.warn("创建消费者失败，sessionId:{}", sessionId, e);
                      result.completeExceptionally(e);
@@ -465,19 +540,23 @@
 
      /**
       * 在目标会话中创建消费者并更新下行协商数据。
-      * @param mediaInfoType 媒体类型
-      * @param readInfo 源会话提供的独立数据副本
+      *
+      * @param mediaInfoType   媒体类型
+      * @param readInfo        源会话提供的独立数据副本
+      * @param sourceSessionId 源会话标识
+      * @param sourceMid       源轨道 MID
       * @return 新的消费者
       */
-     private MediaSink createConsumer(MediaInfoType mediaInfoType, MediaLineInfo.Info readInfo) {
+     private MediaSink createConsumer(MediaInfoType mediaInfoType, MediaLineInfo.Info readInfo,
+                                      String sourceSessionId, String sourceMid) {
          OutboundMediaContext outboundMediaContext = sessionEvent.getOutboundMediaContext();
          MediaLineInfo.Info sendInfo = transformedInfo(readInfo);
          if (sendInfo == null) {
-             log.warn("源流缺少SSRC，无法创建消费者，sessionId:{}", sessionId);
+             log.warn("源媒体流缺少 SSRC，无法创建消费者，sessionId:{}", sessionId);
              return null;
          }
          // 协商修改和消费者登记均在目标会话内完成
-         String mid = outboundMediaContext.addSendMediaLineInfo(mediaInfoType, sendInfo);
+         String mid = outboundMediaContext.addSendMediaLineInfo(mediaInfoType, sendInfo, sourceSessionId, sourceMid);
          WebrtcConsumer consumer = new WebrtcConsumer(outboundMediaContext, mid, this, this, readInfo.getRtpPayloads());
          for (long ssrc : consumer.getSsrcs()) consumers.put(ssrc, consumer);
          return consumer;
@@ -485,7 +564,7 @@
 
 
      /**
-      * 将输入的媒体线路信息对象转换为新的媒体线路信息对象，修改其 SSRC 和 SSRC 组信息。
+      * 将输入的SDP 媒体行参数对象转换为新的SDP 媒体行参数对象，修改其 SSRC 和 SSRC 组信息。
       *
       * @param readInfo 输入的 {@link MediaLineInfo.Info} 对象，表示包含接收端媒体信息的数据结构，
       *                 包括 SSRC 映射、SSRC 组以及 RTP 负载类型等。
@@ -540,6 +619,7 @@
 
      /**
       * 同步编码并发送 Consumer 的 RTP 包，不持有输入 payload。
+      *
       * @param packet 所属会话中已完成改写的 RTP 包
       */
      @Override
@@ -549,6 +629,7 @@
 
      /**
       * 在所属会话中发送本地生成的 RTCP。
+      *
       * @param packet 本地 RTCP 组包
       */
      @Override
@@ -558,6 +639,7 @@
 
      /**
       * 媒体发送统一出口，禁止错误线程访问密码学状态。
+      *
       * @param packet 尚未编码的媒体包
       */
      private void sendMediaPacket(BasePacket packet) {
@@ -570,6 +652,7 @@
 
      /**
       * 移除已关闭消费者的所有 SSRC 映射，只在所属执行器内调用。
+      *
       * @param consumer 已关闭消费者
       */
      public void removeConsumer(WebrtcConsumer consumer) {
@@ -578,35 +661,54 @@
              return;
          }
          consumers.values().removeIf(value -> value == consumer);
+         if (!closed) {
+             // 旧 Consumer 的关闭只能停用它自己的版本，不能关闭同 MID 的新消费者。
+             sessionEvent.getOutboundMediaContext().stopSendMediaLine(consumer.getMid(), consumer.getSsrcs()[0]);
+         }
      }
 
-     /** @return 当前线程是否为所属媒体执行器线程 */
+     /**
+      * @return 当前线程是否为所属媒体执行器线程
+      */
      @Override
-     public boolean inMediaThread() { return mediaExecutor.inEventLoop(); }
+     public boolean inMediaThread() {
+         return mediaExecutor.inEventLoop();
+     }
 
-     /** @return 是否已停止接纳新任务 */
+     /**
+      * @return 是否已停止接纳新任务
+      */
      @Override
-     public boolean isClosed() { return closed; }
+     public boolean isClosed() {
+         return closed;
+     }
 
-     /** @return 当前接管的媒体任务数量，包含正在执行的任务 */
-     public int getPendingPacketCount() { return pendingPackets.get(); }
+     /**
+      * @return 当前接管的媒体任务数量，包含正在执行的任务
+      */
+     public int getPendingPacketCount() {
+         return pendingPackets.get();
+     }
 
      /**
       * 投递不携带引用计数资源的控制任务，已接纳任务在关闭清理前完成。
+      *
       * @param taskName 任务名称
-      * @param task 非阻塞控制逻辑
+      * @param task     非阻塞控制逻辑
       * @return 是否接纳
       */
      @Override
      public boolean executeMediaTask(String taskName, Runnable task) {
-         return submitTask(taskName, task, () -> {}, false);
+         return submitTask(taskName, task, () -> {
+         }, false);
      }
 
      /**
       * 投递有界媒体任务；已接纳任务在关闭时跳过业务但始终执行清理。
+      *
       * @param taskName 任务名称
-      * @param task 业务逻辑
-      * @param cleanup 接管资源的清理逻辑
+      * @param task     业务逻辑
+      * @param cleanup  接管资源的清理逻辑
       * @return 是否接管资源；拒绝时由调用方释放
       */
      @Override
@@ -616,18 +718,24 @@
 
      /**
       * 清理任务绕过过载限制，但仍与关闭任务保持提交顺序。
+      *
       * @param taskName 清理名称
-      * @param task 清理逻辑
+      * @param task     清理逻辑
       * @return 是否成功接纳
       */
      @Override
      public boolean executeCleanupTask(String taskName, Runnable task) {
          synchronized (submissionLock) {
-             if (closed) return false;
+             if (closed) {
+                 return false;
+             }
              try {
                  mediaExecutor.execute(() -> {
-                     try { task.run(); }
-                     catch (Exception e) { log.warn("资源清理失败，sessionId:{}, task:{}", sessionId, taskName, e); }
+                     try {
+                         task.run();
+                     } catch (Exception e) {
+                         log.warn("资源清理失败，sessionId:{}, task:{}", sessionId, taskName, e);
+                     }
                  });
                  return true;
              } catch (RejectedExecutionException e) {
@@ -639,9 +747,10 @@
 
      /**
       * 原子完成队列额度检查与提交，为控制任务保留独立额度。
-      * @param taskName 任务名称
-      * @param task 业务逻辑
-      * @param cleanup 已接纳资源的清理逻辑
+      *
+      * @param taskName   任务名称
+      * @param task       业务逻辑
+      * @param cleanup    已接纳资源的清理逻辑
       * @param packetTask 是否属于媒体数据任务
       * @return 是否成功接纳
       */
@@ -661,7 +770,11 @@
                      } catch (Exception e) {
                          log.warn("会话任务失败，sessionId:{}, task:{}", sessionId, taskName, e);
                      } finally {
-                         try { cleanup.run(); } finally { pending.decrementAndGet(); }
+                         try {
+                             cleanup.run();
+                         } finally {
+                             pending.decrementAndGet();
+                         }
                      }
                  });
                  return true;

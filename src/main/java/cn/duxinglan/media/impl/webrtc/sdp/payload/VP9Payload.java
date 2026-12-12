@@ -17,7 +17,7 @@
  import cn.duxinglan.sdp.entity.rtp.*;
 
  /**
-  * 定义服务端默认 SDP 中 VP9 主载荷及其 RTX 载荷。
+  * 定义服务端默认 SDP 中 VP9 主媒体载荷及其 RTX 载荷。
   */
  public class VP9Payload {
 
@@ -67,7 +67,7 @@
 
      /**
       * 创建 VP9 Profile 2 的 RTX 载荷定义。
-      * @return PT 为 101、关联主载荷 PT 为 100 的 RTX 格式
+      * @return PT 为 101、关联主媒体载荷 PT 为 100 的 RTX 格式
       */
      public static RtpPayload defaultVp9Pt101RtxRtpPayload() {
          RtpPayload rtpPayload = new RtpPayload();
