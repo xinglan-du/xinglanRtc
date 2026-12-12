@@ -156,7 +156,7 @@
      private boolean isUpdateMediaLine = false;
 
      /** 信令已经绑定，可以发送本地 Offer。由协商锁保护。 */
-     private boolean signalingReady;
+     private boolean signalingReady = false;
 
      private ExtMapAllowMixed extMapAllowMixed = WebrtcSdpDefault.defaultExtMapAllowMixed(true);
 
