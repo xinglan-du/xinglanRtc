@@ -14,6 +14,7 @@
 package cn.duxinglan.sdp.parse.session;
 
 import cn.duxinglan.sdp.entity.SessionDescription;
+import cn.duxinglan.sdp.parse.SdpAttribute;
 import cn.duxinglan.sdp.parse.session.parser.ExtMapAllowMixedExpandParser;
 import cn.duxinglan.sdp.parse.session.parser.GroupExpandParser;
 import cn.duxinglan.sdp.parse.session.parser.MSidExpandParser;
@@ -21,6 +22,7 @@ import cn.duxinglan.sdp.parse.session.parser.MSidExpandParser;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** 按属性名分派会话级 SDP 属性。 */
 public class SessionExpandParser extends SessionLineParser {
 
 
@@ -44,24 +46,21 @@ public class SessionExpandParser extends SessionLineParser {
         return KEY;
     }
 
+    /**
+     * 将会话级属性交给对应的子解析器。
+     * @param sessionDescription 接收解析结果的会话描述
+     * @param key SDP 行前缀
+     * @param value 去掉前缀的属性内容
+     * @return 未注册时返回 false，否则返回子解析器的处理结果
+     */
     @Override
     protected boolean parse(SessionDescription sessionDescription, String key, String value) {
-        //扩展需要重新进行分组处理
-        int i = value.indexOf(":");
-        String expandKey;
-        String expandValue;
-        if (i == -1) {
-            expandValue = value;
-            expandKey = value;
-        } else {
-            expandKey = value.substring(0, i).trim();
-            expandValue = value.substring(i + 1).trim();
-        }
-
-        SessionLineParser sessionLineParser = parsers.get(expandKey);
-        if (sessionLineParser == null) {
+        SdpAttribute attribute = SdpAttribute.parse(value);
+        SessionLineParser parser = parsers.get(attribute.key());
+        if (parser == null) {
             return false;
         }
-        return sessionLineParser.onParse(sessionDescription, expandKey, expandValue);
+        // 属性已注册并不代表内容有效，保留子解析器的校验结果。
+        return parser.onParse(sessionDescription, attribute.key(), attribute.value());
     }
 }

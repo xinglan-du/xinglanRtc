@@ -14,11 +14,13 @@
 package cn.duxinglan.sdp.parse.media;
 
 import cn.duxinglan.sdp.entity.MediaDescription;
+import cn.duxinglan.sdp.parse.SdpAttribute;
 import cn.duxinglan.sdp.parse.media.parser.*;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** 按属性名分派媒体级 SDP 属性。 */
 public class MediaExpandParser extends MediaLineParser {
 
 
@@ -57,28 +59,21 @@ public class MediaExpandParser extends MediaLineParser {
         return new String[]{KEY};
     }
 
+    /**
+     * 将媒体级属性交给对应的子解析器。
+     * @param mediaDescription 接收解析结果的媒体描述
+     * @param key SDP 行前缀
+     * @param value 去掉前缀的属性内容
+     * @return 未注册时返回 false，否则返回子解析器的处理结果
+     */
     @Override
     protected boolean parse(MediaDescription mediaDescription, String key, String value) {
-        //扩展需要重新进行分组处理
-        int i = value.indexOf(":");
-        String expandKey;
-        String expandValue;
-        if (i == -1) {
-            expandValue = value;
-            expandKey = value;
-        } else {
-            expandKey = value.substring(0, i).trim();
-            expandValue = value.substring(i + 1).trim();
-        }
-
-        MediaLineParser mediaLineParser = parsers.get(expandKey);
-        if (mediaLineParser == null) {
+        SdpAttribute attribute = SdpAttribute.parse(value);
+        MediaLineParser parser = parsers.get(attribute.key());
+        if (parser == null) {
             return false;
         }
-        mediaLineParser.onParse(mediaDescription, expandKey, expandValue);
-
-        return true;
+        // 属性已注册并不代表内容有效，保留子解析器的校验结果。
+        return parser.onParse(mediaDescription, attribute.key(), attribute.value());
     }
-
-
 }

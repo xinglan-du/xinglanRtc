@@ -104,20 +104,21 @@ public final class RtpPayloadMappingBuilder {
             // 同号 RTX 也可能绑定不同主编码，任何 RTX 候选都必须验证 apt。
             if (source.codecParameters() instanceof RtxParameters rtx
                     && target.codecParameters() instanceof RtxParameters remote) {
-                int mapped = primary.getOrDefault(rtx.associatedPayloadType(), RtpPayloadMapping.UNMAPPED);
-                if (mapped != remote.associatedPayloadType()
-                        || targets.get(mapped).clockRate() != target.clockRate()) {
+                if (!PayloadAssociationMatcher.matchesRtx(rtx, remote, primary)
+                        || targets.get(remote.associatedPayloadType()).clockRate() != target.clockRate()) {
                     continue;
                 }
                 // 两端 apt 编号不同导致的待确认状态已由主载荷映射消解。
-                if (result == PayloadMatchResult.CONDITIONAL && rtx.associatedPayloadType() != mapped) {
+                if (result == PayloadMatchResult.CONDITIONAL && rtx.associatedPayloadType() != remote.associatedPayloadType()) {
                     result = PayloadMatchResult.COMPATIBLE;
                 }
             }
             // RFC 2198 第 5 节：第一项是主编码，其余层也要按声明顺序逐项匹配。
             if (source.codecParameters() instanceof RedParameters red
                     && target.codecParameters() instanceof RedParameters remote) {
-                if (!matchesRed(red, remote, primary, targets, target.clockRate())) {
+                // 编号匹配后仍需确认每层主载荷与目标 RED 使用相同时钟。
+                if (!PayloadAssociationMatcher.matchesRed(red, remote, primary)
+                        || remote.payloadTypes().stream().anyMatch(pt -> targets.get(pt).clockRate() != target.clockRate())) {
                     continue;
                 }
                 result = red.equals(remote) ? PayloadMatchResult.EXACT_MATCH : PayloadMatchResult.COMPATIBLE;
@@ -135,27 +136,5 @@ public final class RtpPayloadMappingBuilder {
         if (selected != RtpPayloadMapping.UNMAPPED) {
             mappings.put(source.payloadType(), selected);
         }
-    }
-
-    /**
-     * 核实每层编码都已映射到目标声明中的对应位置。
-     * @param source 上行 RED 参数
-     * @param target 下行 RED 参数
-     * @param primary 已确认的主编码映射
-     * @param targets 下行协商格式
-     * @param clockRate RED 时钟频率，单位 Hz
-     * @return 所有层都可直接转发时为 true
-     */
-    private static boolean matchesRed(RedParameters source, RedParameters target, Map<Integer, Integer> primary,
-                                      Map<Integer, NegotiatedRtpPayload> targets, int clockRate) {
-        // 处理器已确认层数相同，不能用集合比较而丢失重复层。
-        for (int i = 0; i < source.payloadTypes().size(); i++) {
-            Integer mapped = primary.get(source.payloadTypes().get(i));
-            if (mapped == null || !mapped.equals(target.payloadTypes().get(i))
-                    || targets.get(mapped).clockRate() != clockRate) {
-                return false;
-            }
-        }
-        return true;
     }
 }

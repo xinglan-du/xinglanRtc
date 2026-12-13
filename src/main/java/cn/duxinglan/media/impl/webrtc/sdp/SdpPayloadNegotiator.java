@@ -24,6 +24,7 @@ import cn.duxinglan.sdp.entity.type.MediaInfoType;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.*;
+import java.util.function.IntFunction;
 
 /** 单轮 SDP 协商的格式选择器，能力表、对端声明和生成的应答互不修改。 */
 @Slf4j
@@ -58,7 +59,7 @@ final class SdpPayloadNegotiator {
      * 按本地能力选择远端 Offer 的子集，沿用对端编号并保留本端优先级。
      * @param offer 对端媒体行
      * @param capabilities 本地默认能力
-     * @return 每个 PT 的独立应答声明
+     * @return 关联完整的独立应答声明，按本地优先级排列
      */
     Map<Integer, RtpPayload> answer(MediaDescription offer, Map<Integer, RtpPayload> capabilities) {
         Map<Integer, List<RtpPayload>> byCapability = new LinkedHashMap<>();
@@ -83,6 +84,12 @@ final class SdpPayloadNegotiator {
         // 默认表中的格式维持原有优先级，同一能力的多个候选按远端顺序排列。
         Map<Integer, RtpPayload> ordered = new LinkedHashMap<>();
         byCapability.values().forEach(group -> group.forEach(payload -> ordered.put(payload.getPayloadType(), payload)));
+        // response 已缓存每个应答的类型化参数，仅过滤结果，不改动原始提议或能力表。
+        IntFunction<NegotiatedRtpPayload> lookup = pt -> {
+            RtpPayload payload = ordered.get(pt);
+            return payload == null ? null : parse(payload).orElseThrow();
+        };
+        ordered.values().removeIf(payload -> !hasValidAssociations(parse(payload).orElseThrow(), lookup));
         return ordered;
     }
 
@@ -113,12 +120,12 @@ final class SdpPayloadNegotiator {
             NegotiatedRtpPayload supported = parse(local).orElseThrow();
             CodecParameters parameters = supported.codecParameters();
             if (offer.codecParameters() instanceof RtxParameters rtx && parameters instanceof RtxParameters candidate) {
-                if (!Objects.equals(primary.get(rtx.associatedPayloadType()), candidate.associatedPayloadType())) {
+                if (!PayloadAssociationMatcher.matchesRtx(rtx, candidate, primary)) {
                     continue;
                 }
                 parameters = rtx;
             } else if (offer.codecParameters() instanceof RedParameters red && parameters instanceof RedParameters candidate) {
-                if (!red.payloadTypes().stream().map(primary::get).toList().equals(candidate.payloadTypes())) {
+                if (!PayloadAssociationMatcher.matchesRed(red, candidate, primary)) {
                     continue;
                 }
                 parameters = red;
@@ -164,7 +171,7 @@ final class SdpPayloadNegotiator {
      * 只确认本轮 Offer 已声明且 Answer 中同号兼容的格式。
      * @param offer 提议媒体行
      * @param answer 应答媒体行
-     * @return 按应答顺序排列的有效 PT
+     * @return 按应答顺序排列且关联完整的只读格式表
      */
     Map<Integer, NegotiatedRtpPayload> confirm(MediaDescription offer, MediaDescription answer) {
         Map<Integer, NegotiatedRtpPayload> accepted = new LinkedHashMap<>();
@@ -185,18 +192,54 @@ final class SdpPayloadNegotiator {
                 accepted.put(pt, reply.get());
             }
         });
-        return accepted;
+        // Answer 可能删除主载荷。只移除失去关联的格式，检查期间主 PT 索引保持稳定。
+        accepted.values().removeIf(format -> !hasValidAssociations(format, accepted::get));
+        return Collections.unmodifiableMap(accepted);
+    }
+
+    /**
+     * 核实同一媒体行中 RTX 和 RED 引用的主载荷均可用。
+     * @param format 待检查的类型化格式
+     * @param lookup 按 PT 查询本轮候选格式，未找到时返回 null
+     * @return 无关联要求或所有主载荷均存在且时钟一致时返回 true
+     */
+    private static boolean hasValidAssociations(NegotiatedRtpPayload format,
+                                                IntFunction<NegotiatedRtpPayload> lookup) {
+        // RFC 4588 第 8.1 节和 RFC 2198 第 5 节：关联编号必须在本轮媒体行内解析。
+        if (format.codecParameters() instanceof RtxParameters rtx) {
+            return hasPrimary(lookup.apply(rtx.associatedPayloadType()), format);
+        }
+        if (format.codecParameters() instanceof RedParameters red) {
+            return red.payloadTypes().stream().allMatch(pt -> hasPrimary(lookup.apply(pt), format));
+        }
+        return true;
+    }
+
+    /**
+     * 检查关联目标的角色和时钟。
+     * @param primary 被引用的格式，未协商时为空
+     * @param associated 发起引用的格式
+     * @return 目标为同时钟主载荷时返回 true
+     */
+    private static boolean hasPrimary(NegotiatedRtpPayload primary, NegotiatedRtpPayload associated) {
+        return primary != null && primary.codecType().getPayloadRole() == PayloadRole.PRIMARY
+                && primary.clockRate() == associated.clockRate();
     }
 
     /**
      * 从成功确认的远端提议中读取接收能力。
-     * @param accepted 已核实主编码关联的远端格式
-     * @return 只读的目标格式表
+     * @param remote 远端提议媒体行
+     * @param confirmed 同一媒体行已确认且关联完整的 PT 集合
+     * @return 按远端声明顺序排列的只读目标格式表
      */
-    Map<Integer, NegotiatedRtpPayload> remoteFormats(Map<Integer, RtpPayload> accepted) {
+    Map<Integer, NegotiatedRtpPayload> remoteFormats(MediaDescription remote, Set<Integer> confirmed) {
         Map<Integer, NegotiatedRtpPayload> formats = new LinkedHashMap<>();
-        // confirm 已验证这些候选并缓存解析结果。
-        accepted.forEach((pt, raw) -> formats.put(pt, parse(raw).orElseThrow()));
+        // 远端接收偏好（如 Opus 参数）及候选顺序可能与本地 Answer 不同。
+        remote.getRtpPayloads().forEach((pt, raw) -> {
+            if (confirmed.contains(pt)) {
+                formats.put(pt, parse(raw).orElseThrow());
+            }
+        });
         return Collections.unmodifiableMap(formats);
     }
 }

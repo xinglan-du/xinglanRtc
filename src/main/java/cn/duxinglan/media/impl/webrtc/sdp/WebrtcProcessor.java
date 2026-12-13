@@ -30,8 +30,6 @@
  import cn.duxinglan.sdp.entity.MediaDescription;
  import cn.duxinglan.sdp.entity.SessionDescription;
  import cn.duxinglan.sdp.entity.media.*;
- import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
- import cn.duxinglan.sdp.entity.rtp.PayloadRole;
  import cn.duxinglan.sdp.entity.rtp.RtcpFeedback;
  import cn.duxinglan.media.impl.protocol.rtp.payload.NegotiatedRtpPayload;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
@@ -572,7 +570,6 @@
              }
              // 保留发布端的 PT，仅将双方可用的编码及反馈写入 Answer。
              accepted.setRtpPayloads(negotiator.answer(offered, accepted.getRtpPayloads()));
-             removeUnboundPayloads(accepted.getRtpPayloads());
              if (accepted.getRtpPayloads().isEmpty()) {
                  log.warn("远端媒体行没有可协商的格式，mid:{}", offered.getMId().id());
                  throw new IllegalArgumentException("媒体行没有可协商的格式");
@@ -784,13 +781,8 @@
              boolean peerOffered = peerType == RTCSdpType.OFFER;
              Map<Integer, NegotiatedRtpPayload> formats = peerOffered
                      ? negotiator.confirm(remote, localLine) : negotiator.confirm(localLine, remote);
-             // 对端 Answer 也可能删除主载荷，按最终交集再次核实修复关系。
-             Map<Integer, RtpPayload> accepted = new LinkedHashMap<>(remote.getRtpPayloads());
-             accepted.keySet().retainAll(formats.keySet());
-             removeUnboundPayloads(accepted);
-             formats.keySet().retainAll(accepted.keySet());
              if (line.getReadInfo() != null) {
-                 line.getReadInfo().setNegotiatedPayloads(Collections.unmodifiableMap(formats));
+                 line.getReadInfo().setNegotiatedPayloads(formats);
              }
              if (line.getSendInfo() == null || !line.isSendOnly()) {
                  continue;
@@ -806,8 +798,8 @@
              }
              line.setExtMapAllowMixed(allowsMixed(localSessionDescription, localLine) && allowsMixed(peer, remote));
              // 下行必须遵守远端接收声明，即使本轮由远端发起也不能使用本地接收偏好。
-             line.setAcceptedSendPayloads(peerOffered ? negotiator.remoteFormats(accepted)
-                     : Collections.unmodifiableMap(formats));
+             line.setAcceptedSendPayloads(peerOffered ? negotiator.remoteFormats(remote, formats.keySet())
+                     : formats);
              remote.getExtMap().forEach((id, extension) -> {
                  // Answer 仅确认本轮提供且允许下行发送的 URI、ID 与方向。
                  ExtMap local = localLine.getExtMap().get(id);
@@ -819,37 +811,6 @@
                  }
              });
          }
-     }
-
-     /**
-      * 清除本媒体行缺少主编码的 RTX 和 RED，不修改原始 SDP 属性。
-      * @param payloads 已求交集的可变 PT 表
-      */
-     private static void removeUnboundPayloads(Map<Integer, RtpPayload> payloads) {
-         // 仅删除关联载荷，主载荷索引在整个检查期间保持稳定。
-         payloads.values().removeIf(payload -> {
-             FmtpAttributes fmtp = payload.getFmtp();
-             if (payload.role() == PayloadRole.RTX) {
-                 return fmtp == null || fmtp.getAssociatedPayloadType() == null
-                         || !hasPrimary(payloads.get(fmtp.getAssociatedPayloadType()), payload);
-             }
-             if (payload.role() == PayloadRole.RED) {
-                 return fmtp == null || fmtp.getRedPayloadTypes().isEmpty()
-                         || fmtp.getRedPayloadTypes().stream().anyMatch(pt -> !hasPrimary(payloads.get(pt), payload));
-             }
-             return false;
-         });
-     }
-
-     /**
-      * 校验关联指向同一时钟的主编码，拒绝自引用及嵌套重传。
-      * @param primary 主载荷，未确认时为空
-      * @param associated 关联载荷
-      * @return 主编码是否可用
-      */
-     private static boolean hasPrimary(RtpPayload primary, RtpPayload associated) {
-         return primary != null && primary.role() == PayloadRole.PRIMARY
-                 && primary.getClockRate() == associated.getClockRate();
      }
 
      /**
