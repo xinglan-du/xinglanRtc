@@ -31,6 +31,7 @@
  import cn.duxinglan.sdp.entity.SessionDescription;
  import cn.duxinglan.sdp.entity.media.*;
  import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
+ import cn.duxinglan.sdp.entity.rtp.PayloadRole;
  import cn.duxinglan.sdp.entity.rtp.RtcpFeedback;
  import cn.duxinglan.media.impl.protocol.rtp.payload.NegotiatedRtpPayload;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
@@ -342,6 +343,7 @@
              Map<Integer, RtpPayload> inboundPayloads = mediaLineInfo.getReadInfo().getRtpPayloads();
              Map<Integer, RtpPayload> supported = mediaDescription.getRtpPayloads();
              supported.entrySet().removeIf(entry -> !entry.getValue().hasSameFormat(inboundPayloads.get(entry.getKey())));
+             removeUnboundPayloads(supported);
              supported.replaceAll((pt, payload) -> intersectFeedback(payload, inboundPayloads.get(pt)));
          }
 
@@ -567,6 +569,7 @@
                          || !Objects.equals(source.getChannels(), supported.getChannels())
                          || !Objects.equals(source.getFmtp(), supported.getFmtp());
              });
+             removeUnboundPayloads(accepted.getRtpPayloads());
              if (accepted.getRtpPayloads().isEmpty()) {
                  log.warn("远端媒体行没有当前统一PT表支持的格式，mid:{}", offered.getMId().id());
                  throw new IllegalArgumentException("媒体行没有可协商的格式");
@@ -830,14 +833,45 @@
       * @return 按 PT 索引的只读协商结果
       */
      private Map<Integer, NegotiatedRtpPayload> confirmedFormats(MediaDescription local, MediaDescription remote) {
+         // 保持统一 PT 的严格校验，先求交集再检查关联，避免依赖 SDP 中的声明顺序。
+         Map<Integer, RtpPayload> accepted = new LinkedHashMap<>(remote.getRtpPayloads());
+         accepted.entrySet().removeIf(entry -> entry.getValue().getEncodingName() == null
+                 || !entry.getValue().hasSameFormat(local.getRtpPayloads().get(entry.getKey())));
+         removeUnboundPayloads(accepted);
          Map<Integer, NegotiatedRtpPayload> formats = new LinkedHashMap<>();
-         remote.getRtpPayloads().forEach((pt, payload) -> {
-             // 保持统一 PT 的严格校验，未提供的格式不得进入发布或订阅快照。
-             if (payload.getEncodingName() != null && payload.hasSameFormat(local.getRtpPayloads().get(pt))) {
-                 formats.put(pt, NegotiatedRtpPayload.from(payload));
-             }
-         });
+         accepted.forEach((pt, payload) -> formats.put(pt, NegotiatedRtpPayload.from(payload)));
          return java.util.Collections.unmodifiableMap(formats);
+     }
+
+     /**
+      * 清除本媒体行缺少主编码的 RTX 和 RED，不修改原始 SDP 属性。
+      * @param payloads 已求交集的可变 PT 表
+      */
+     private static void removeUnboundPayloads(Map<Integer, RtpPayload> payloads) {
+         // 仅删除关联载荷，主载荷索引在整个检查期间保持稳定。
+         payloads.values().removeIf(payload -> {
+             FmtpAttributes fmtp = payload.getFmtp();
+             if (payload.role() == PayloadRole.RTX) {
+                 return fmtp == null || fmtp.getAssociatedPayloadType() == null
+                         || !hasPrimary(payloads.get(fmtp.getAssociatedPayloadType()), payload);
+             }
+             if (payload.role() == PayloadRole.RED) {
+                 return fmtp == null || fmtp.getRedPayloadTypes().isEmpty()
+                         || fmtp.getRedPayloadTypes().stream().anyMatch(pt -> !hasPrimary(payloads.get(pt), payload));
+             }
+             return false;
+         });
+     }
+
+     /**
+      * 校验关联指向同一时钟的主编码，拒绝自引用及嵌套重传。
+      * @param primary 主载荷，未确认时为空
+      * @param associated 关联载荷
+      * @return 主编码是否可用
+      */
+     private static boolean hasPrimary(RtpPayload primary, RtpPayload associated) {
+         return primary != null && primary.role() == PayloadRole.PRIMARY
+                 && primary.getClockRate() == associated.getClockRate();
      }
 
      /**
@@ -881,6 +915,11 @@
          return new RTCSessionDescriptionInit(RTCSdpType.OFFER, sessionDescriptionToWebrtcStr(this.localSessionDescription));
      }
 
+     /**
+      * 按媒体行顺序生成 WebRTC SDP 文本。
+      * @param offer 待发送的本地会话描述
+      * @return 包含各媒体行格式参数的 SDP 文本
+      */
      public static String sessionDescriptionToWebrtcStr(SessionDescription offer) {
          StringBuilder sb = new StringBuilder();
          Version version = offer.getVersion();
@@ -988,27 +1027,13 @@
                  }
 
                  if (rtpPayload.getFmtp() != null) {
-                     FmtpAttributes fmtp = rtpPayload.getFmtp();
-                     if (fmtp.getAssociatedPayloadType() != null) {
-                         if (fmtp.isCompatibleSwitch()) {
-                             mediaSb.append(String.format("a=fmtp:%d %d/%d", rtpPayload.getPayloadType(), fmtp.getAssociatedPayloadType(), fmtp.getAssociatedPayloadType())).append("\r\n");
-                         } else {
-                             mediaSb.append(String.format("a=fmtp:%d apt=%d", rtpPayload.getPayloadType(), fmtp.getAssociatedPayloadType())).append("\r\n");
-                         }
-                     }
-                     if (!fmtp.getParams().isEmpty()) {
-                         mediaSb.append("a=fmtp:").append(rtpPayload.getPayloadType()).append(" ");
-                         for (Map.Entry<String, String> stringStringEntry : fmtp.getParams().entrySet()) {
-                             mediaSb.append(stringStringEntry.getKey()).append("=").append(stringStringEntry.getValue()).append(";");
-                         }
-
-                         mediaSb.deleteCharAt(mediaSb.length() - 1);
-
-                         mediaSb.append("\r\n");
+                     // 每个 PT 仅生成一条 fmtp，保留 RED 顺序和 RTX 的附加参数。
+                     String parameters = rtpPayload.getFmtp().formatParameters();
+                     if (!parameters.isEmpty()) {
+                         mediaSb.append("a=fmtp:").append(rtpPayload.getPayloadType())
+                                 .append(" ").append(parameters).append("\r\n");
                      }
                  }
-
-
              }
 
              sb.append(mediaSb);

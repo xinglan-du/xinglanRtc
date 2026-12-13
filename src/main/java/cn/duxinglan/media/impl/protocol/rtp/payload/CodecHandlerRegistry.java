@@ -32,6 +32,9 @@ public final class CodecHandlerRegistry {
     static {
         // 只登记已实现的策略，避免其他编码误用 VP9 的匹配规则。
         EnumMap<CodecType, CodecHandler<?>> handlers = new EnumMap<>(CodecType.class);
+        handlers.put(CodecType.OPUS, new OpusCodecHandler());
+        handlers.put(CodecType.RTX, new RtxCodecHandler());
+        handlers.put(CodecType.RED, new RedCodecHandler());
         handlers.put(CodecType.AV1, new AV1CodecHandler());
         handlers.put(CodecType.VP8, new VP8CodecHandler());
         handlers.put(CodecType.VP9, new VP9CodecHandler());

@@ -44,7 +44,7 @@ public record NegotiatedRtpPayload(int payloadType, CodecType codecType, String 
         // 尚无专属处理器的格式保留完整 fmtp 比较语义，包括缺省与空声明的区别。
         CodecParameters parameters = CodecHandlerRegistry.find(type)
                 .<CodecParameters>map(handler -> handler.parseParameters(fmtp))
-                .orElseGet(() -> new DefaultParameters(fmtp != null, fmtp != null && fmtp.isCompatibleSwitch(),
+                .orElseGet(() -> new DefaultParameters(fmtp != null,
                         fmtp == null ? null : fmtp.getAssociatedPayloadType(),
                         fmtp == null ? Map.of() : Map.copyOf(fmtp.getParams())));
         return new NegotiatedRtpPayload(payload.getPayloadType(), type, payload.getEncodingName(),
@@ -65,11 +65,10 @@ public record NegotiatedRtpPayload(int payloadType, CodecType codecType, String 
     /**
      * 尚无专属处理器时保存的原始格式参数快照。
      * @param present 是否存在 fmtp 声明
-     * @param compatibleSwitch 原始兼容标记
      * @param associatedPayloadType 关联的主载荷 PT，未声明时为空
      * @param params 不可变的参数键值表
      */
-    private record DefaultParameters(boolean present, boolean compatibleSwitch,
+    private record DefaultParameters(boolean present,
                                      @Nullable Integer associatedPayloadType,
                                      Map<String, String> params) implements CodecParameters {
     }

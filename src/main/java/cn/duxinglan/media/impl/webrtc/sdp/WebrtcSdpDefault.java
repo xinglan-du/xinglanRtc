@@ -13,6 +13,8 @@
   */
 package cn.duxinglan.media.impl.webrtc.sdp;
 
+import cn.duxinglan.media.impl.protocol.rtp.payload.CodecHandlerRegistry;
+import cn.duxinglan.media.impl.protocol.rtp.payload.OpusParameters;
 import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.PacketizationMode;
 import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.Profile;
 import cn.duxinglan.media.impl.protocol.rtp.payload.VP9Parameters;
@@ -23,7 +25,7 @@ import cn.duxinglan.media.impl.webrtc.sdp.payload.H264Payload;
 import cn.duxinglan.media.impl.webrtc.sdp.payload.VP8Payload;
 import cn.duxinglan.media.impl.webrtc.sdp.payload.VP9Payload;
 import cn.duxinglan.sdp.entity.media.*;
-import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
+import cn.duxinglan.media.impl.protocol.rtp.payload.RedParameters;
 import cn.duxinglan.sdp.entity.rtp.RtcpFeedback;
 import cn.duxinglan.sdp.entity.rtp.RtcpFeedbackType;
 import cn.duxinglan.sdp.entity.rtp.RtpPayload;
@@ -41,6 +43,9 @@ import java.util.concurrent.ThreadLocalRandom;
  * 这些方法广泛应用于构建 WebRTC SDP 数据结构以及生成默认配置。
  */
 public class WebrtcSdpDefault {
+
+    /** 默认 Opus 主载荷的 7 位无符号 PT，供 RED 关联复用。 */
+    private static final int OPUS_PT = 111;
 
     public static Info defaultInfo(MediaInfoType mediaInfoType) {
         return new Info(mediaInfoType, 9, MediaTransportType.UDP_TLS_RTP_SAVPF);
@@ -183,16 +188,14 @@ public class WebrtcSdpDefault {
      */
     public static RtpPayload defaultOpus() {
         RtpPayload rtpPayload = new RtpPayload();
-        rtpPayload.setPayloadType(111);
+        rtpPayload.setPayloadType(OPUS_PT);
         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
         rtpPayload.setEncodingName(CodecType.OPUS.getEncodingName());
         rtpPayload.setClockRate(48000);
         rtpPayload.setChannels(2);
         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.TRANSPORT_CC));
-        FmtpAttributes fmtp = new FmtpAttributes();
-        fmtp.putParam("minptime", "10");
-        fmtp.putParam("useinbandfec", "1");
-        rtpPayload.setFmtp(fmtp);
+        // 由 Opus 处理器生成默认格式属性，避免在 PT 表中重复维护协议参数名。
+        rtpPayload.setFmtp(CodecHandlerRegistry.toFmtpAttributes(CodecType.OPUS, OpusParameters.DEFAULT_OFFER));
         return rtpPayload;
     }
 
@@ -208,10 +211,9 @@ public class WebrtcSdpDefault {
         rtpPayload.setClockRate(48000);
         rtpPayload.setChannels(2);
 
-        FmtpAttributes fmtp = new FmtpAttributes();
-        fmtp.setAssociatedPayloadType(111);
-        fmtp.setCompatibleSwitch(true);
-        rtpPayload.setFmtp(fmtp);
+        // 保留默认的两层 Opus 声明，两个位置均关联同一主载荷。
+        RedParameters parameters = new RedParameters(List.of(OPUS_PT, OPUS_PT));
+        rtpPayload.setFmtp(CodecHandlerRegistry.toFmtpAttributes(CodecType.RED, parameters));
         return rtpPayload;
     }
 }

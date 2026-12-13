@@ -14,6 +14,8 @@
  package cn.duxinglan.media.impl.webrtc.sdp.payload;
 
 
+ import cn.duxinglan.media.impl.protocol.rtp.payload.CodecHandlerRegistry;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.RtxParameters;
  import cn.duxinglan.sdp.entity.rtp.*;
  import cn.duxinglan.sdp.entity.type.CodecType;
 
@@ -77,7 +79,9 @@
          payload.setPayloadType(rtxPayloadType);
          payload.setEncodingName(CodecType.RTX.getEncodingName());
          payload.setClockRate(CLOCK_RATE);
-         payload.setFmtp(new FmtpAttributes(associatedPayloadType));
+         // 默认只声明 apt，不承诺固定的重传保留时间。
+         RtxParameters parameters = new RtxParameters(associatedPayloadType, null);
+         payload.setFmtp(CodecHandlerRegistry.toFmtpAttributes(CodecType.RTX, parameters));
          return payload;
      }
  }

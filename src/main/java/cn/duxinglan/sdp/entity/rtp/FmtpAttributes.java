@@ -16,17 +16,21 @@ package cn.duxinglan.sdp.entity.rtp;
 import lombok.Data;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.StringJoiner;
+import java.util.stream.Collectors;
 import java.util.Map;
 
+/** 保存单个 PT 的原始 SDP 格式属性，分别表示 RTX 关联和 RED 编号序列。 */
 @Data
 public class FmtpAttributes {
 
 
-    private boolean compatibleSwitch = false;
-    /**
-     * 用来存放apt相关数据
-     */
+    /** RED 各层的 7 位无符号 PT，按声明顺序保存，空列表表示没有 RED 声明。 */
+    private List<Integer> redPayloadTypes = List.of();
+
+    /** RTX 关联的主媒体 PT，无符号 7 位，未声明时为空。 */
     private Integer associatedPayloadType;
 
     private final Map<String, String> params = new LinkedHashMap<>();
@@ -43,4 +47,22 @@ public class FmtpAttributes {
     }
 
 
+
+    /**
+     * 输出单条 fmtp 的格式部分，保留键值参数顺序。
+     * @return 格式文本，无需输出时为空字符串
+     */
+    public String formatParameters() {
+        // RFC 2198 第 5 节使用斜线分隔 RED 编号，重复值代表不同冗余层。
+        if (!redPayloadTypes.isEmpty()) {
+            return redPayloadTypes.stream().map(String::valueOf).collect(Collectors.joining("/"));
+        }
+        // RFC 4588 第 8 节将 apt 和 rtx-time 放在同一行。
+        StringJoiner fields = new StringJoiner(";");
+        if (associatedPayloadType != null) {
+            fields.add("apt=" + associatedPayloadType);
+        }
+        params.forEach((name, value) -> fields.add(name + "=" + value));
+        return fields.toString();
+    }
 }
