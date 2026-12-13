@@ -14,6 +14,9 @@
 package cn.duxinglan.sdp.parse;
 
 import cn.duxinglan.sdp.entity.MediaDescription;
+import cn.duxinglan.sdp.entity.rtp.RtpPayload;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import cn.duxinglan.sdp.entity.SessionDescription;
 import cn.duxinglan.sdp.parse.media.MediaParser;
 import cn.duxinglan.sdp.parse.session.SessionParser;
@@ -44,14 +47,22 @@ import org.apache.commons.lang3.StringUtils;
 @Slf4j
 public class SdpParser {
 
+    /**
+     * 解析会话和媒体属性，按媒体行中的格式清单确认 RTP 顺序。
+     * @param sdp 远端 SDP 文本
+     * @return 解析完成的会话描述
+     * @throws SdpParseException SDP 为空时抛出
+     */
     public static SessionDescription parse(String sdp) {
         if (StringUtils.isBlank(sdp)) {
+            log.warn("无法解析空 SDP");
             throw new SdpParseException("SDP is empty");
         }
         SdpParseState state = SdpParseState.SESSION;
 
         SessionDescription sessionDescription = new SessionDescription();
         MediaDescription currentMediaDescription = null;
+        String mediaLine = "";
         String[] lines = sdp.split("\\r?\\n");
         for (String rawLine : lines) {
             String line = rawLine.trim();
@@ -59,6 +70,10 @@ public class SdpParser {
                 continue;
             }
             if (line.startsWith("m=")) {
+                if (currentMediaDescription != null) {
+                    orderPayloads(currentMediaDescription, mediaLine);
+                }
+                mediaLine = line;
                 currentMediaDescription = new MediaDescription();
                 sessionDescription.addMediaDescription(currentMediaDescription);
                 state = SdpParseState.MEDIA;
@@ -74,9 +89,36 @@ public class SdpParser {
         }
 
 
+        // 最后一行没有下一条 m= 触发收尾。
+        if (currentMediaDescription != null) {
+            orderPayloads(currentMediaDescription, mediaLine);
+        }
         return sessionDescription;
     }
 
+
+    /**
+     * 排除仅在属性中出现的 PT，不将 rtpmap 的行序当作接收优先级。
+     * @param media 已读取全部属性的媒体描述
+     * @param line 原始 m= 行
+     */
+    private static void orderPayloads(MediaDescription media, String line) {
+        // RFC 3264 第 5.1 节：前三列是类型、端口和传输协议，其后依次为格式编号。
+        String[] fields = line.split("\\s+");
+        Map<Integer, RtpPayload> ordered = new LinkedHashMap<>();
+        for (int i = 3; i < fields.length; i++) {
+            String field = fields[i];
+            if (field.length() > 3 || !field.chars().allMatch(c -> c >= '0' && c <= '9')) {
+                continue;
+            }
+            int pt = Integer.parseInt(field);
+            RtpPayload payload = media.getRtpPayloads().get(pt);
+            if (payload != null && pt <= 127) {
+                ordered.put(pt, payload);
+            }
+        }
+        media.setRtpPayloads(ordered);
+    }
 
     public enum SdpParseState {
         SESSION,

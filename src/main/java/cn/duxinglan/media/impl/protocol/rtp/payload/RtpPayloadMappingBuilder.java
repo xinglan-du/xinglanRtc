@@ -62,7 +62,7 @@ public final class RtpPayloadMappingBuilder {
                 select(sourceType, source, targets, primary, mappings);
             }
         }
-        return new RtpPayloadMapping(mappings);
+        return new RtpPayloadMapping(mappings, sources);
     }
 
     /**
@@ -114,12 +114,13 @@ public final class RtpPayloadMappingBuilder {
                     result = PayloadMatchResult.COMPATIBLE;
                 }
             }
-            // RED 内部尚未改写，每一层必须保留编号且对应可转发的主载荷。
-            if (source.codecParameters() instanceof RedParameters red) {
-                if (red.payloadTypes().stream().anyMatch(pt -> !pt.equals(primary.get(pt))
-                        || targets.get(pt).clockRate() != target.clockRate())) {
+            // RFC 2198 第 5 节：第一项是主编码，其余层也要按声明顺序逐项匹配。
+            if (source.codecParameters() instanceof RedParameters red
+                    && target.codecParameters() instanceof RedParameters remote) {
+                if (!matchesRed(red, remote, primary, targets, target.clockRate())) {
                     continue;
                 }
+                result = red.equals(remote) ? PayloadMatchResult.EXACT_MATCH : PayloadMatchResult.COMPATIBLE;
             }
             if (result != PayloadMatchResult.EXACT_MATCH && result != PayloadMatchResult.COMPATIBLE) {
                 continue;
@@ -134,5 +135,27 @@ public final class RtpPayloadMappingBuilder {
         if (selected != RtpPayloadMapping.UNMAPPED) {
             mappings.put(source.payloadType(), selected);
         }
+    }
+
+    /**
+     * 核实每层编码都已映射到目标声明中的对应位置。
+     * @param source 上行 RED 参数
+     * @param target 下行 RED 参数
+     * @param primary 已确认的主编码映射
+     * @param targets 下行协商格式
+     * @param clockRate RED 时钟频率，单位 Hz
+     * @return 所有层都可直接转发时为 true
+     */
+    private static boolean matchesRed(RedParameters source, RedParameters target, Map<Integer, Integer> primary,
+                                      Map<Integer, NegotiatedRtpPayload> targets, int clockRate) {
+        // 处理器已确认层数相同，不能用集合比较而丢失重复层。
+        for (int i = 0; i < source.payloadTypes().size(); i++) {
+            Integer mapped = primary.get(source.payloadTypes().get(i));
+            if (mapped == null || !mapped.equals(target.payloadTypes().get(i))
+                    || targets.get(mapped).clockRate() != clockRate) {
+                return false;
+            }
+        }
+        return true;
     }
 }

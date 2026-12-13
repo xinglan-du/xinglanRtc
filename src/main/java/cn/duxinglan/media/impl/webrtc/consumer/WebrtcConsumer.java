@@ -28,6 +28,8 @@
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.protocol.rtp.payload.NegotiatedRtpPayload;
  import cn.duxinglan.media.impl.protocol.rtp.payload.RtpPayloadMapping;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.RedPayloadRewriter;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.RedParameters;
  import cn.duxinglan.media.impl.protocol.rtp.payload.RtpPayloadMappingBuilder;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
@@ -287,6 +289,36 @@
          if (targetPt == RtpPayloadMapping.UNMAPPED) {
              return;
          }
+         RedParameters red = payloadMapping.redFormat(packet.getPayloadType());
+         if (red == null) {
+             sendMappedPacket(packet, extensionData, targetPt, packet.getPayload().slice());
+             return;
+         }
+         // 每个订阅独立改写 RED 内部 PT，不能污染其他消费者共享的只读源载荷。
+         Optional<ByteBuf> rewritten = RedPayloadRewriter.rewrite(packet.getPayload(), packet.getPadding() != 0,
+                 red, payloadMapping);
+         if (rewritten.isEmpty()) {
+             log.debug("丢弃 RED 头或载荷关联无效的媒体包，mid={}, ssrc={}, seq={}",
+                     mid, packet.getSsrc(), packet.getSequenceNumber());
+             return;
+         }
+         ByteBuf payload = rewritten.get();
+         try {
+             sendMappedPacket(packet, extensionData, targetPt, payload);
+         } finally {
+             // 发送端同步完成编码，异常路径也释放本次订阅的独占副本。
+             payload.release();
+         }
+     }
+
+     /**
+      * 同步生成下行 RTP，借用载荷至返回，不增加引用或释放调用方的缓冲区。
+      * @param packet 来源转发快照
+      * @param extensionData 只读扩展副本
+      * @param targetPt 已确认的下行 PT
+      * @param payload 原始切片或已重写的 RED 副本
+      */
+     private void sendMappedPacket(RtpPacket packet, List<ExtensionData> extensionData, int targetPt, ByteBuf payload) {
          RtpPacket rtpPacket = new RtpPacket();
          rtpPacket.setVersion(packet.getVersion());
          rtpPacket.setPadding(packet.getPadding());
@@ -296,7 +328,7 @@
          rtpPacket.setSequenceNumber(packet.getSequenceNumber());
          rtpPacket.setTimestamp(packet.getTimestamp());
          rtpPacket.setSsrc(ssrcs[0]);
-         rtpPacket.setPayload(packet.getPayload().slice());
+         rtpPacket.setPayload(payload);
          rtpPacket.getCsrcList().addAll(packet.getCsrcList());
          rtpPacket.setCsrcCount((byte) rtpPacket.getCsrcList().size());
 

@@ -13,6 +13,7 @@
   */
 package cn.duxinglan.media.impl.protocol.rtp.payload;
 
+import org.jspecify.annotations.Nullable;
 import java.util.Arrays;
 import java.util.Map;
 
@@ -26,19 +27,37 @@ public final class RtpPayloadMapping {
     static final int CAPACITY = 128;
 
     /** 首次应答前、停用或拒绝媒体行时使用的空映射。 */
-    public static final RtpPayloadMapping EMPTY = new RtpPayloadMapping(Map.of());
+    public static final RtpPayloadMapping EMPTY = new RtpPayloadMapping(Map.of(), Map.of());
 
     /** 以源 PT 为索引的下行 PT，构造完成后只读。 */
     private final int[] targets = new int[CAPACITY];
 
+    /** 按源 PT 定位 RED 的只读层声明，普通包无需访问协商对象。 */
+    private final RedParameters[] redFormats = new RedParameters[CAPACITY];
+
     /**
      * 将构建阶段已校验的对应关系复制到私有数组。
+     * @param sources 已确认的源媒体格式
      * @param mappings 已确认的上下行 PT 对应关系
      */
-    RtpPayloadMapping(Map<Integer, Integer> mappings) {
+    RtpPayloadMapping(Map<Integer, Integer> mappings, Map<Integer, NegotiatedRtpPayload> sources) {
         // PT 0 是合法编号，不能使用数组的默认零值表示未匹配。
         Arrays.fill(targets, UNMAPPED);
-        mappings.forEach((source, target) -> targets[source] = target);
+        mappings.forEach((source, target) -> {
+            targets[source] = target;
+            if (sources.get(source).codecParameters() instanceof RedParameters red) {
+                redFormats[source] = red;
+            }
+        });
+    }
+
+    /**
+     * 查询包内需要进一步校验的冗余格式。
+     * @param sourcePt 上行 7 位 PT
+     * @return RED 的源格式，普通或未确认载荷返回 null
+     */
+    public @Nullable RedParameters redFormat(int sourcePt) {
+        return sourcePt >= 0 && sourcePt < CAPACITY ? redFormats[sourcePt] : null;
     }
 
     /**

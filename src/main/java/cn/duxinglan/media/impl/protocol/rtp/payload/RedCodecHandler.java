@@ -70,11 +70,14 @@ public final class RedCodecHandler implements CodecHandler<RedParameters> {
      * 比较跨会话的关联格式。
      * @param source 源格式
      * @param target 目标格式
-     * @return 只允许内部 PT 序列相同的格式直接透传
+     * @return 不同编号须等待逐层主载荷映射确认
      */
     @Override
     public PayloadMatchResult matchForwarding(RedParameters source, RedParameters target) {
-        // 未改写 RED 数据块内部 PT 时，不能只改外层编号。
-        return matchOfferAnswer(source, target);
+        // 当前不增删冗余层，层数不同时不能仅靠改写 PT 实现兼容。
+        if (source.payloadTypes().size() != target.payloadTypes().size()) {
+            return PayloadMatchResult.INCOMPATIBLE;
+        }
+        return source.equals(target) ? PayloadMatchResult.EXACT_MATCH : PayloadMatchResult.CONDITIONAL;
     }
 }

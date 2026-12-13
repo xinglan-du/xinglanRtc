@@ -338,13 +338,20 @@
              }
          }
 
-         // 已有发布轨道沿用已协商能力；新增订阅不能给其他媒体行重新加入默认 PT。
-         if (mediaLineInfo.isReadOnly() && mediaLineInfo.getReadInfo() != null) {
-             Map<Integer, RtpPayload> inboundPayloads = mediaLineInfo.getReadInfo().getRtpPayloads();
-             Map<Integer, RtpPayload> supported = mediaDescription.getRtpPayloads();
-             supported.entrySet().removeIf(entry -> !entry.getValue().hasSameFormat(inboundPayloads.get(entry.getKey())));
-             removeUnboundPayloads(supported);
-             supported.replaceAll((pt, payload) -> intersectFeedback(payload, inboundPayloads.get(pt)));
+         // 本端重新发起 Offer 时保留已确认轨道的编号，新增或恢复订阅仍使用默认表。
+         if (negotiationState != NegotiationState.PROCESSING_REMOTE_OFFER) {
+             MediaLineInfo.Info inbound = mediaLineInfo.getReadInfo();
+             if (mediaLineInfo.isReadOnly() && inbound != null && !inbound.getNegotiatedPayloads().isEmpty()) {
+                 Map<Integer, RtpPayload> retained = new LinkedHashMap<>(inbound.getRtpPayloads());
+                 retained.keySet().retainAll(inbound.getNegotiatedPayloads().keySet());
+                 mediaDescription.setRtpPayloads(retained);
+             } else if (mediaLineInfo.isSendOnly() && mediaLineInfo.getSendInfo() != null
+                     && !mediaLineInfo.getAcceptedSendPayloads().isEmpty()) {
+                 // 其他轨道启停不应让订阅者已经选择的 PT 和关联编号退回默认值。
+                 Map<Integer, RtpPayload> retained = new LinkedHashMap<>(mediaLineInfo.getSendInfo().getRtpPayloads());
+                 retained.keySet().retainAll(mediaLineInfo.getAcceptedSendPayloads().keySet());
+                 mediaDescription.setRtpPayloads(retained);
+             }
          }
 
          if (mediaLineInfo.getSendInfo() != null) {
@@ -463,6 +470,8 @@
              }
              SessionDescription remote = SdpParser.parse(description.sdp());
              validateRemoteDescription(remote, description.type());
+             // 候选格式缓存仅在本轮有效，避免跨会话、跨协商共享原始 SDP。
+             SdpPayloadNegotiator negotiator = new SdpPayloadNegotiator();
              if (description.type() == RTCSdpType.OFFER) {
                  negotiationState = NegotiationState.PROCESSING_REMOTE_OFFER;
                  Map<String, MediaLineInfo> previous = mediaLineInfoMap;
@@ -473,7 +482,7 @@
                  try {
                      // 编码成功前只修改暂存媒体行，非法参数不能撤销上一轮有效发布。
                      remote.getMediaDescriptions().forEach(this::addWebrtcReadProcessor);
-                     answer = createAnswer(remote);
+                     answer = createAnswer(remote, negotiator);
                      answerSdp = sessionDescriptionToWebrtcStr(answer);
                      proposed = mediaLineInfoMap;
                  } catch (Exception e) {
@@ -486,7 +495,7 @@
                  try {
                      applyMediaLines(proposed);
                      setLocalDescription(answer);
-                     applyNegotiatedFormats(remote);
+                     applyNegotiatedFormats(remote, description.type(), negotiator);
                      commitRemoteDescription(remote);
                      webrtcProcessorEvent.onAnswer(new RTCSessionDescriptionInit(RTCSdpType.ANSWER, answerSdp));
                  } finally {
@@ -495,7 +504,7 @@
              } else {
                  // Answer 必须严格对应待确认 Offer，再提交上下行状态。
                  remote.getMediaDescriptions().forEach(this::addWebrtcReadProcessor);
-                 applyNegotiatedFormats(remote);
+                 applyNegotiatedFormats(remote, description.type(), negotiator);
                  commitRemoteDescription(remote);
                  negotiationState = NegotiationState.STABLE;
              }
@@ -520,10 +529,11 @@
      /**
       * 为暂存轨道生成与远端 Offer 对应的 Answer，限制方向和格式。
       * @param remote 已校验的远端 Offer
+      * @param negotiator 本轮的载荷协商器
       * @return 与 Offer 同序且不包含额外媒体行的本地 Answer
       * @throws Exception 本地媒体参数无法生成时抛出
       */
-     private SessionDescription createAnswer(SessionDescription remote) throws Exception {
+     private SessionDescription createAnswer(SessionDescription remote, SdpPayloadNegotiator negotiator) throws Exception {
          SessionDescription answer = createLocalSessionDescription();
          answer.setExtMapAllowMixed(new ExtMapAllowMixed(remote.getExtMapAllowMixed() != null
                  && remote.getExtMapAllowMixed().value()));
@@ -560,22 +570,13 @@
                              : MediaDirectionType.RECVONLY, ""));
                  }
              }
-             // Answer 不引入对端未提供的 PT，沿用对端实际提供的格式参数。
-             accepted.getRtpPayloads().entrySet().removeIf(entry -> {
-                 RtpPayload source = offered.getRtpPayloads().get(entry.getKey());
-                 RtpPayload supported = entry.getValue();
-                 return source == null || !source.getEncodingName().equalsIgnoreCase(supported.getEncodingName())
-                         || source.getClockRate() != supported.getClockRate()
-                         || !Objects.equals(source.getChannels(), supported.getChannels())
-                         || !Objects.equals(source.getFmtp(), supported.getFmtp());
-             });
+             // 保留发布端的 PT，仅将双方可用的编码及反馈写入 Answer。
+             accepted.setRtpPayloads(negotiator.answer(offered, accepted.getRtpPayloads()));
              removeUnboundPayloads(accepted.getRtpPayloads());
              if (accepted.getRtpPayloads().isEmpty()) {
-                 log.warn("远端媒体行没有当前统一PT表支持的格式，mid:{}", offered.getMId().id());
+                 log.warn("远端媒体行没有可协商的格式，mid:{}", offered.getMId().id());
                  throw new IllegalArgumentException("媒体行没有可协商的格式");
              }
-             // 保留本地与远端反馈交集，不能在生成 Answer 后重新恢复远端全部能力。
-             accepted.getRtpPayloads().replaceAll((pt, payload) -> intersectFeedback(payload, offered.getRtpPayloads().get(pt)));
              MediaLineInfo negotiated = mediaLineInfoMap.get(offered.getMId().id());
              if (negotiated.getReadInfo() != null) {
                  negotiated.getReadInfo().setRtpPayloads(new LinkedHashMap<>(accepted.getRtpPayloads()));
@@ -587,23 +588,6 @@
              }
          }
          return answer;
-     }
-
-     /**
-      * 复制远端格式并仅保留双方支持的 RTCP 反馈，避免修改共享默认表或上一轮快照。
-      * @param local 本地支持的格式及反馈
-      * @param remote 远端协商的同一格式
-      * @return 独立的载荷协商结果
-      */
-     private static RtpPayload intersectFeedback(RtpPayload local, RtpPayload remote) {
-         RtpPayload negotiated = CacheModel.getObjectMapper().convertValue(remote, RtpPayload.class);
-         Set<RtcpFeedback> feedback = new LinkedHashSet<>();
-         if (local.getRtcpFeedbacks() != null && remote.getRtcpFeedbacks() != null) {
-             feedback.addAll(remote.getRtcpFeedbacks());
-             feedback.retainAll(local.getRtcpFeedbacks());
-         }
-         negotiated.setRtcpFeedbacks(feedback.isEmpty() ? null : feedback);
-         return negotiated;
      }
 
      /**
@@ -775,8 +759,10 @@
      /**
       * 按本轮 Offer 和 Answer 的交集确认上下行格式，双方均可发起协商。
       * @param peer 已验证的远端描述
+      * @param peerType 远端在本轮的协商角色
+      * @param negotiator 本轮的载荷协商器
       */
-     private void applyNegotiatedFormats(SessionDescription peer) {
+     private void applyNegotiatedFormats(SessionDescription peer, RTCSdpType peerType, SdpPayloadNegotiator negotiator) {
          // 已校验 MID 顺序，按 MID 查找可兼容尚未加入本轮协商的本地媒体行。
          Map<String, MediaDescription> remoteLines = new LinkedHashMap<>();
          peer.getMediaDescriptions().forEach(media -> remoteLines.put(media.getMId().id(), media));
@@ -795,9 +781,16 @@
                  continue;
              }
              // 同一媒体行只创建一份不可变格式表，收发方向分别判断是否启用。
-             Map<Integer, NegotiatedRtpPayload> formats = confirmedFormats(localLine, remote);
+             boolean peerOffered = peerType == RTCSdpType.OFFER;
+             Map<Integer, NegotiatedRtpPayload> formats = peerOffered
+                     ? negotiator.confirm(remote, localLine) : negotiator.confirm(localLine, remote);
+             // 对端 Answer 也可能删除主载荷，按最终交集再次核实修复关系。
+             Map<Integer, RtpPayload> accepted = new LinkedHashMap<>(remote.getRtpPayloads());
+             accepted.keySet().retainAll(formats.keySet());
+             removeUnboundPayloads(accepted);
+             formats.keySet().retainAll(accepted.keySet());
              if (line.getReadInfo() != null) {
-                 line.getReadInfo().setNegotiatedPayloads(formats);
+                 line.getReadInfo().setNegotiatedPayloads(Collections.unmodifiableMap(formats));
              }
              if (line.getSendInfo() == null || !line.isSendOnly()) {
                  continue;
@@ -812,7 +805,9 @@
                  continue;
              }
              line.setExtMapAllowMixed(allowsMixed(localSessionDescription, localLine) && allowsMixed(peer, remote));
-             line.setAcceptedSendPayloads(formats);
+             // 下行必须遵守远端接收声明，即使本轮由远端发起也不能使用本地接收偏好。
+             line.setAcceptedSendPayloads(peerOffered ? negotiator.remoteFormats(accepted)
+                     : Collections.unmodifiableMap(formats));
              remote.getExtMap().forEach((id, extension) -> {
                  // Answer 仅确认本轮提供且允许下行发送的 URI、ID 与方向。
                  ExtMap local = localLine.getExtMap().get(id);
@@ -824,23 +819,6 @@
                  }
              });
          }
-     }
-
-     /**
-      * 只转换双方确认且格式一致的载荷，保留远端媒体行的格式顺序。
-      * @param local 本地媒体行
-      * @param remote 远端相同 MID 的媒体行
-      * @return 按 PT 索引的只读协商结果
-      */
-     private Map<Integer, NegotiatedRtpPayload> confirmedFormats(MediaDescription local, MediaDescription remote) {
-         // 保持统一 PT 的严格校验，先求交集再检查关联，避免依赖 SDP 中的声明顺序。
-         Map<Integer, RtpPayload> accepted = new LinkedHashMap<>(remote.getRtpPayloads());
-         accepted.entrySet().removeIf(entry -> entry.getValue().getEncodingName() == null
-                 || !entry.getValue().hasSameFormat(local.getRtpPayloads().get(entry.getKey())));
-         removeUnboundPayloads(accepted);
-         Map<Integer, NegotiatedRtpPayload> formats = new LinkedHashMap<>();
-         accepted.forEach((pt, payload) -> formats.put(pt, NegotiatedRtpPayload.from(payload)));
-         return java.util.Collections.unmodifiableMap(formats);
      }
 
      /**

@@ -149,7 +149,11 @@
          }
          if (rtpPayload.codecParameters() instanceof RtxParameters) {
              // RTX 载荷至少需要两个字节保存原始 RTP 序列号，避免后续读取越界。
-             if (rtpPacket.getPayload().readableBytes() < 2) {
+             int length = rtpPacket.getPayload().readableBytes();
+             // RFC 4588 第 4 节：填充不能作为原始序列号或媒体数据参与还原。
+             int padding = rtpPacket.getPadding() == 0 || length == 0 ? 0
+                     : rtpPacket.getPayload().getUnsignedByte(rtpPacket.getPayload().writerIndex() - 1);
+             if ((rtpPacket.getPadding() != 0 && padding == 0) || length - padding <= 2) {
                  log.debug("丢弃原始序列号不足两字节的RTX媒体包，mid:{}, ssrc:{}, pt:{}",
                          getMid(), rtpPacket.getSsrc(), rtpPacket.getPayloadType());
                  return;
