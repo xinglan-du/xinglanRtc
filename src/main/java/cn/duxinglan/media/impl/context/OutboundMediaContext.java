@@ -15,7 +15,7 @@
 
 
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
- import cn.duxinglan.sdp.entity.rtp.RtpPayload;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.NegotiatedRtpPayload;
  import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
  import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import org.jspecify.annotations.NonNull;
@@ -88,7 +88,7 @@
           * @param sourcePayload 源媒体流使用的载荷格式
           * @return 当前下行是否允许转发该格式
           */
-         boolean acceptsPayload(RtpPayload sourcePayload);
+         boolean acceptsPayload(NegotiatedRtpPayload sourcePayload);
 
      }
  }

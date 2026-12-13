@@ -18,6 +18,9 @@ import cn.duxinglan.media.impl.context.InboundMediaContext;
 import cn.duxinglan.media.impl.context.OutboundMediaContext;
 import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
 import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
+import cn.duxinglan.media.impl.protocol.rtp.payload.NegotiatedRtpPayload;
+import cn.duxinglan.media.module.CacheModel;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import cn.duxinglan.sdp.entity.rtp.RtpPayload;
 import cn.duxinglan.sdp.entity.ssrc.SSRC;
 import cn.duxinglan.sdp.entity.ssrc.SsrcGroup;
@@ -81,7 +84,7 @@ public class MediaLineInfo {
 
 
     /** 已确认的下行格式，未协商或被拒绝时为空；仅由所属媒体执行器读写。 */
-    private Map<Integer, RtpPayload> acceptedSendPayloads = Map.of();
+    private Map<Integer, NegotiatedRtpPayload> acceptedSendPayloads = Map.of();
 
     /** 独立于上行及本地 Offer 的下行扩展映射，仅由所属媒体执行器读写。 */
     private ExtensionManager acceptedSendExtensions = new ExtensionManager();
@@ -172,9 +175,25 @@ public class MediaLineInfo {
          */
         private Map<Integer, RtpPayload> rtpPayloads;
 
+        /** 上行已确认的不可变格式表，按 PT 索引，不经 Jackson 反序列化多态参数。 */
+        @JsonIgnore
+        private Map<Integer, NegotiatedRtpPayload> negotiatedPayloads = Map.of();
 
         /**
-         * 比较发布生命周期所需的媒体身份和载荷格式。
+         * 在源会话执行器生成可跨会话传递的媒体信息。
+         * @return 深拷贝可变 SDP 字段并共享不可变协商结果的副本
+         * @throws IllegalArgumentException 可变媒体信息无法复制时抛出
+         */
+        public Info snapshot() {
+            // 编码参数由各处理器创建，直接共享只读表，避免重新解析或丢失具体参数类型。
+            Info copy = CacheModel.getObjectMapper().convertValue(this, Info.class);
+            copy.negotiatedPayloads = negotiatedPayloads;
+            return copy;
+        }
+
+
+        /**
+         * 比较发布生命周期所需的媒体身份和双方已确认的载荷格式。
          * @param other 当前协商参数
          * @return SSRC、分组和格式均未改变时为 true
          */
@@ -182,11 +201,11 @@ public class MediaLineInfo {
             // CNAME/MSID 是描述信息，RTCP 反馈可独立更新；这些变化不应更换下行 SSRC。
             if (!ssrcMap.keySet().equals(other.ssrcMap.keySet())
                     || !new HashSet<>(ssrcGroups).equals(new HashSet<>(other.ssrcGroups))
-                    || !rtpPayloads.keySet().equals(other.rtpPayloads.keySet())) {
+                    || !negotiatedPayloads.keySet().equals(other.negotiatedPayloads.keySet())) {
                 return false;
             }
-            return rtpPayloads.entrySet().stream()
-                    .allMatch(entry -> entry.getValue().hasSameFormat(other.rtpPayloads.get(entry.getKey())));
+            return negotiatedPayloads.entrySet().stream()
+                    .allMatch(entry -> entry.getValue().hasSameFormat(other.negotiatedPayloads.get(entry.getKey())));
         }
 
         /**
@@ -240,16 +259,9 @@ public class MediaLineInfo {
          * @return PT、编码、时钟、声道和格式参数均一致时返回 true
          */
         @Override
-        public boolean acceptsPayload(RtpPayload sourcePayload) {
-            if (sourcePayload == null) {
-                return false;
-            }
-            RtpPayload accepted = acceptedSendPayloads.get(sourcePayload.getPayloadType());
-            return accepted != null
-                    && accepted.getEncodingName().equalsIgnoreCase(sourcePayload.getEncodingName())
-                    && accepted.getClockRate() == sourcePayload.getClockRate()
-                    && Objects.equals(accepted.getChannels(), sourcePayload.getChannels())
-                    && Objects.equals(accepted.getFmtp(), sourcePayload.getFmtp());
+        public boolean acceptsPayload(NegotiatedRtpPayload sourcePayload) {
+            // 只读取已确认快照，未协商的源 PT 或下行 PT 均不允许发送。
+            return sourcePayload != null && sourcePayload.hasSameFormat(acceptedSendPayloads.get(sourcePayload.payloadType()));
         }
 
         /**

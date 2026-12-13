@@ -26,7 +26,6 @@
  import cn.duxinglan.media.impl.context.InboundMediaContext;
  import cn.duxinglan.media.impl.context.MediaContext;
  import cn.duxinglan.media.impl.context.OutboundMediaContext;
- import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.impl.protocol.ChannelInRtpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.PsFbRtcpPacket;
  import cn.duxinglan.media.impl.protocol.rtcp.RtcpGroupPacket;
@@ -456,7 +455,7 @@
                  if (current != null) {
                      log.info("发布媒体参数变化，sessionId:{}, mid:{}, oldSsrcs:{}, newSsrcs:{}, oldPts:{}, newPts:{}",
                              sessionId, mid, published.info().getSsrcMap().keySet(), current.getInfo().getSsrcMap().keySet(),
-                             published.info().getRtpPayloads().keySet(), current.getInfo().getRtpPayloads().keySet());
+                             published.info().getNegotiatedPayloads().keySet(), current.getInfo().getNegotiatedPayloads().keySet());
                  }
                  publishedTracks.remove(mid);
                  producers.values().removeIf(producer -> producer == published.producer());
@@ -471,7 +470,7 @@
              if (publishedTracks.containsKey(line.getMid())) {
                  continue;
              }
-             MediaLineInfo.Info snapshot = CacheModel.getObjectMapper().convertValue(line.getInfo(), MediaLineInfo.Info.class);
+             MediaLineInfo.Info snapshot = line.getInfo().snapshot();
              WebrtcProducer producer = new WebrtcProducer(inboundMediaContext, line, this, this);
              publishedTracks.put(line.getMid(), new PublishedTrack(producer, snapshot));
              // 主媒体流和 RTX 都按协商 SSRC 进入同一条 MID 轨道。
@@ -562,7 +561,7 @@
          }
          // 协商修改和消费者登记均在目标会话内完成
          String mid = outboundMediaContext.addSendMediaLineInfo(mediaInfoType, sendInfo, sourceSessionId, sourceMid);
-         WebrtcConsumer consumer = new WebrtcConsumer(outboundMediaContext, mid, this, this, readInfo.getRtpPayloads());
+         WebrtcConsumer consumer = new WebrtcConsumer(outboundMediaContext, mid, this, this, readInfo.getNegotiatedPayloads());
          for (long ssrc : consumer.getSsrcs()) consumers.put(ssrc, consumer);
          return consumer;
      }

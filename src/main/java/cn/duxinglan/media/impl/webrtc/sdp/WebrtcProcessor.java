@@ -32,6 +32,7 @@
  import cn.duxinglan.sdp.entity.media.*;
  import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
  import cn.duxinglan.sdp.entity.rtp.RtcpFeedback;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.NegotiatedRtpPayload;
  import cn.duxinglan.sdp.entity.rtp.RtpPayload;
  import cn.duxinglan.sdp.entity.session.*;
  import cn.duxinglan.sdp.entity.ssrc.SSRC;
@@ -483,7 +484,7 @@
                  try {
                      applyMediaLines(proposed);
                      setLocalDescription(answer);
-                     applyOutboundAnswer(remote);
+                     applyNegotiatedFormats(remote);
                      commitRemoteDescription(remote);
                      webrtcProcessorEvent.onAnswer(new RTCSessionDescriptionInit(RTCSdpType.ANSWER, answerSdp));
                  } finally {
@@ -492,7 +493,7 @@
              } else {
                  // Answer 必须严格对应待确认 Offer，再提交上下行状态。
                  remote.getMediaDescriptions().forEach(this::addWebrtcReadProcessor);
-                 applyOutboundAnswer(remote);
+                 applyNegotiatedFormats(remote);
                  commitRemoteDescription(remote);
                  negotiationState = NegotiationState.STABLE;
              }
@@ -769,63 +770,74 @@
      }
 
      /**
-      * 按本轮本地 Offer 和远端 Answer 更新下行发送范围。
-      * @param answer 已解析的远端应答
+      * 按本轮 Offer 和 Answer 的交集确认上下行格式，双方均可发起协商。
+      * @param peer 已验证的远端描述
       */
-     private void applyOutboundAnswer(SessionDescription answer) {
-         if (localSessionDescription == null) {
-             log.warn("没有本地Offer，忽略下行Answer");
-             return;
-         }
-         for (MediaDescription offered : localSessionDescription.getMediaDescriptions()) {
-             MediaLineInfo line = mediaLineInfoMap.get(offered.getMId().id());
-             if (line == null || line.getSendInfo() == null || !line.isSendOnly()) {
+     private void applyNegotiatedFormats(SessionDescription peer) {
+         // 已校验 MID 顺序，按 MID 查找可兼容尚未加入本轮协商的本地媒体行。
+         Map<String, MediaDescription> remoteLines = new LinkedHashMap<>();
+         peer.getMediaDescriptions().forEach(media -> remoteLines.put(media.getMId().id(), media));
+         for (MediaDescription localLine : localSessionDescription.getMediaDescriptions()) {
+             MediaLineInfo line = mediaLineInfoMap.get(localLine.getMId().id());
+             if (line == null) {
                  continue;
              }
-             // 整体替换确认结果，避免被拒绝或删除的格式、扩展在重新协商后残留。
+             // 整体清空旧结果，避免拒绝、停用或删除格式后继续发送。
              line.setAcceptedSendPayloads(Map.of());
              line.setAcceptedSendExtensions(new ExtensionManager());
              line.setExtMapAllowMixed(false);
-             for (MediaDescription remote : answer.getMediaDescriptions()) {
-                 if (!offered.getMId().id().equals(remote.getMId().id())) {
-                     continue;
-                 }
-                 MediaDirectionType direction = remote.getMediaDirection() == null
-                         ? MediaDirectionType.SENDRECV : remote.getMediaDirection().type();
-                 MediaDirectionType offeredDirection = offered.getMediaDirection().type();
-                 if ((offeredDirection != MediaDirectionType.SENDONLY && offeredDirection != MediaDirectionType.SENDRECV)
-                         || remote.getInfo().port() == 0 || remote.getInfo().type() != offered.getInfo().type()
-                         || (direction != MediaDirectionType.RECVONLY
-                         && direction != MediaDirectionType.SENDRECV)) {
-                     log.debug("下行媒体行未获准发送，mid:{}", line.getMid());
-                     break;
-                 }
-                 line.setExtMapAllowMixed(allowsMixed(localSessionDescription, offered) && allowsMixed(answer, remote));
-                 Map<Integer, RtpPayload> accepted = new LinkedHashMap<>();
-                 remote.getRtpPayloads().forEach((pt, payload) -> {
-                     // Answer 不能引入本轮 Offer 未提供的 PT。
-                     RtpPayload local = offered.getRtpPayloads().get(pt);
-                     if (local != null && local.getEncodingName().equalsIgnoreCase(payload.getEncodingName())
-                             && local.getClockRate() == payload.getClockRate()
-                             && Objects.equals(local.getChannels(), payload.getChannels())
-                             && Objects.equals(local.getFmtp(), payload.getFmtp())) {
-                         accepted.put(pt, payload);
-                     }
-                 });
-                 line.setAcceptedSendPayloads(Map.copyOf(accepted));
-                 remote.getExtMap().forEach((id, extension) -> {
-                     // Answer 仅确认本轮提供且允许下行发送的 URI、ID 与方向。
-                     ExtMap local = offered.getExtMap().get(id);
-                     if (id >= 1 && id <= 255 && local != null && local.value().equals(extension.value())
-                             && local.allowsSending(offered.getMediaDirection()) && extension.allowsReceiving(remote.getMediaDirection())
-                             && local.attributes().equals(extension.attributes())) {
-                         resolveRemoteExtensionType(extension, line.getMediaInfoType()).ifPresent(type ->
-                                 line.getAcceptedSendExtensions().put(new Extension(id, type, line.getMediaInfoType())));
-                     }
-                 });
-                 break;
+             MediaDescription remote = remoteLines.get(line.getMid());
+             if (remote == null || remote.getInfo().port() == 0
+                     || remote.getInfo().type() != localLine.getInfo().type()) {
+                 continue;
              }
+             // 同一媒体行只创建一份不可变格式表，收发方向分别判断是否启用。
+             Map<Integer, NegotiatedRtpPayload> formats = confirmedFormats(localLine, remote);
+             if (line.getReadInfo() != null) {
+                 line.getReadInfo().setNegotiatedPayloads(formats);
+             }
+             if (line.getSendInfo() == null || !line.isSendOnly()) {
+                 continue;
+             }
+             MediaDirectionType direction = remote.getMediaDirection() == null
+                     ? MediaDirectionType.SENDRECV : remote.getMediaDirection().type();
+             MediaDirectionType localDirection = localLine.getMediaDirection().type();
+             if ((localDirection != MediaDirectionType.SENDONLY && localDirection != MediaDirectionType.SENDRECV)
+                     || (direction != MediaDirectionType.RECVONLY
+                     && direction != MediaDirectionType.SENDRECV)) {
+                 log.debug("下行媒体行未获准发送，mid:{}", line.getMid());
+                 continue;
+             }
+             line.setExtMapAllowMixed(allowsMixed(localSessionDescription, localLine) && allowsMixed(peer, remote));
+             line.setAcceptedSendPayloads(formats);
+             remote.getExtMap().forEach((id, extension) -> {
+                 // Answer 仅确认本轮提供且允许下行发送的 URI、ID 与方向。
+                 ExtMap local = localLine.getExtMap().get(id);
+                 if (id >= 1 && id <= 255 && local != null && local.value().equals(extension.value())
+                         && local.allowsSending(localLine.getMediaDirection()) && extension.allowsReceiving(remote.getMediaDirection())
+                         && local.attributes().equals(extension.attributes())) {
+                     resolveRemoteExtensionType(extension, line.getMediaInfoType()).ifPresent(type ->
+                             line.getAcceptedSendExtensions().put(new Extension(id, type, line.getMediaInfoType())));
+                 }
+             });
          }
+     }
+
+     /**
+      * 只转换双方确认且格式一致的载荷，保留远端媒体行的格式顺序。
+      * @param local 本地媒体行
+      * @param remote 远端相同 MID 的媒体行
+      * @return 按 PT 索引的只读协商结果
+      */
+     private Map<Integer, NegotiatedRtpPayload> confirmedFormats(MediaDescription local, MediaDescription remote) {
+         Map<Integer, NegotiatedRtpPayload> formats = new LinkedHashMap<>();
+         remote.getRtpPayloads().forEach((pt, payload) -> {
+             // 保持统一 PT 的严格校验，未提供的格式不得进入发布或订阅快照。
+             if (payload.getEncodingName() != null && payload.hasSameFormat(local.getRtpPayloads().get(pt))) {
+                 formats.put(pt, NegotiatedRtpPayload.from(payload));
+             }
+         });
+         return java.util.Collections.unmodifiableMap(formats);
      }
 
      /**

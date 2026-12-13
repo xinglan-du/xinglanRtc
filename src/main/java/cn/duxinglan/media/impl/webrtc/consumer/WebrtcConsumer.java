@@ -26,7 +26,7 @@
  import cn.duxinglan.media.impl.protocol.rtp.extension.RtpExtensionProfileSelector;
  import cn.duxinglan.media.impl.webrtc.extension.RtpHeaderExtensionRegistry;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
- import cn.duxinglan.sdp.entity.rtp.RtpPayload;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.NegotiatedRtpPayload;
  import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
  import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
  import cn.duxinglan.media.impl.webrtc.stats.out.OutboundRtpStreamStats;
@@ -72,7 +72,7 @@
      private final String mid;
 
      /** 源媒体流 PT 对应的格式快照，独立于后续本地 Offer 对 sendInfo 的更新。 */
-     private final Map<Integer, RtpPayload> sourcePayloads;
+     private final Map<Integer, NegotiatedRtpPayload> sourcePayloads;
 
 
      /** 源会话的异步反馈入口，只在所属会话执行器中读写。 */
@@ -102,7 +102,7 @@
       */
      public WebrtcConsumer(OutboundMediaContext outboundMediaContext, String mid,
                            ConsumerEvent consumerEvent, MediaSession ownerSession,
-                           Map<Integer, RtpPayload> sourcePayloads) {
+                           Map<Integer, NegotiatedRtpPayload> sourcePayloads) {
          this.ownerSession = ownerSession;
          this.outboundMediaContext = outboundMediaContext;
          this.mid = mid;

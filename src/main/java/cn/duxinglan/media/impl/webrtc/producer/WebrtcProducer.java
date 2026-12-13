@@ -15,7 +15,6 @@
 
  import cn.duxinglan.media.core.producer.Producer;
  import cn.duxinglan.media.core.MediaSession;
- import cn.duxinglan.media.module.CacheModel;
  import cn.duxinglan.media.core.stream.MediaSink;
  import cn.duxinglan.media.impl.context.InboundMediaContext;
  import cn.duxinglan.media.impl.data.ExtensionData;
@@ -285,9 +284,9 @@
      /** @return 当前调用是否位于源会话执行器 */
      public boolean inOwnerThread() { return ownerSession.inMediaThread(); }
 
-     /** @return 源会话内创建的协商数据深拷贝，不向目标会话暴露源可变对象 */
+     /** @return 源会话内创建的协商数据快照，不向目标会话暴露源可变对象 */
      public MediaLineInfo.Info copyInfo() {
-         return CacheModel.getObjectMapper().convertValue(inboundMediaLineContext.getInfo(), MediaLineInfo.Info.class);
+         return inboundMediaLineContext.getInfo().snapshot();
      }
 
      /**
