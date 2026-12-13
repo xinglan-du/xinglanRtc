@@ -14,6 +14,8 @@
  package cn.duxinglan.media.impl.webrtc.sdp.payload;
 
 
+ import cn.duxinglan.media.impl.protocol.rtp.payload.CodecHandlerRegistry;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.VP9Parameters;
  import cn.duxinglan.sdp.entity.type.CodecType;
  import cn.duxinglan.sdp.entity.rtp.*;
 
@@ -36,10 +38,9 @@
          rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
          rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
 
-         FmtpAttributes fmtpAttributes = new FmtpAttributes();
-         fmtpAttributes.putParam("profile-id", "0");
-
-         rtpPayload.setFmtp(fmtpAttributes);
+         // 默认 Offer 显式声明配置，保持原有 PT 与 Profile 的对应关系。
+         VP9Parameters parameters = new VP9Parameters(VP9Parameters.Profile.PROFILE_0, true);
+         rtpPayload.setFmtp(CodecHandlerRegistry.toFmtpAttributes(CodecType.VP9, parameters));
 
          return rtpPayload;
      }
@@ -73,10 +74,9 @@
          rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
          rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
 
-         FmtpAttributes fmtpAttributes = new FmtpAttributes();
-         fmtpAttributes.putParam("profile-id", "2");
-
-         rtpPayload.setFmtp(fmtpAttributes);
+         // 默认 Offer 显式声明配置，保持原有 PT 与 Profile 的对应关系。
+         VP9Parameters parameters = new VP9Parameters(VP9Parameters.Profile.PROFILE_2, true);
+         rtpPayload.setFmtp(CodecHandlerRegistry.toFmtpAttributes(CodecType.VP9, parameters));
 
          return rtpPayload;
      }
