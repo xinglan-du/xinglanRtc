@@ -149,21 +149,14 @@ public class WebrtcSdpDefault {
      * @param videoRtpPayloads 接收默认格式的可变列表
      */
     public static void defaultVideoRtpPayload(List<RtpPayload> videoRtpPayloads) {
-        //AV1
-        RtpPayload av1RtpPayload = AV1Payload.defaultAV1RtpPayload();
-        RtpPayload av1RtxRtpPayload = AV1Payload.defaultAV1RtxRtpPayload();
-        videoRtpPayloads.add(av1RtpPayload);
-        videoRtpPayloads.add(av1RtxRtpPayload);
+        // 主载荷与 RTX 按默认优先级成组追加。
+        AV1Payload.addAV1(videoRtpPayloads, 45, 46);
 
         // 同组的第二个 PT 用于重传，apt 从主载荷取得。
         VP9Payload.addVP9(videoRtpPayloads, 98, 99, VP9Parameters.Profile.PROFILE_0);
         VP9Payload.addVP9(videoRtpPayloads, 100, 101, VP9Parameters.Profile.PROFILE_2);
 
-        //VP8
-        RtpPayload vp8RtpPayload = VP8Payload.defaultVp8RtpPayload();
-        RtpPayload vp8RtxRtpPayload = VP8Payload.defaultVp8RtxRtpPayload();
-        videoRtpPayloads.add(vp8RtpPayload);
-        videoRtpPayloads.add(vp8RtxRtpPayload);
+        VP8Payload.addVP8(videoRtpPayloads, 96, 97);
 
         // 保留既有优先级，RTX 编号不要求与主 PT 连续。
         H264Payload.addH264(videoRtpPayloads, 103, 104, Profile.BASELINE, PacketizationMode.NON_INTERLEAVED);

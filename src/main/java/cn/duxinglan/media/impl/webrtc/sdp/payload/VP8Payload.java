@@ -13,43 +13,26 @@
   */
  package cn.duxinglan.media.impl.webrtc.sdp.payload;
 
-
+ import cn.duxinglan.media.impl.protocol.rtp.payload.CodecHandlerRegistry;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.VP8Parameters;
+ import cn.duxinglan.sdp.entity.rtp.FmtpAttributes;
+ import cn.duxinglan.sdp.entity.rtp.RtpPayload;
  import cn.duxinglan.sdp.entity.type.CodecType;
- import cn.duxinglan.sdp.entity.rtp.*;
 
- /** 构造 VP8 主媒体及 RTX 的默认 SDP 载荷参数。 */
+ import java.util.List;
+
+ /** 构造 VP8 默认主载荷及其 RTX。 */
  public class VP8Payload {
 
      /**
-      * 构造 VP8 载荷参数，编码名称统一取自 CodecType。
-      * @return 包含编码名称和格式参数的 RTP 载荷
+      * 按主媒体和重传的顺序追加 VP8 格式。
+      * @param payloads 视频格式列表
+      * @param payloadType 主媒体 PT
+      * @param rtxPayloadType 重传 PT
       */
-     public static RtpPayload defaultVp8RtpPayload() {
-         RtpPayload rtpPayload = new RtpPayload();
-         rtpPayload.setPayloadType(96);
-         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
-         rtpPayload.setEncodingName(CodecType.VP8.getEncodingName());
-         rtpPayload.setClockRate(90000);
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
-         return rtpPayload;
+     public static void addVP8(List<RtpPayload> payloads, int payloadType, int rtxPayloadType) {
+         // 沿用默认 Offer 不声明帧率和尺寸限制的行为。
+         FmtpAttributes fmtp = CodecHandlerRegistry.toFmtpAttributes(CodecType.VP8, new VP8Parameters(null, null));
+         VideoPayload.addPair(payloads, CodecType.VP8, payloadType, rtxPayloadType, fmtp);
      }
-
-
-     /**
-      * 构造 RTX 载荷参数，编码名称统一取自 CodecType。
-      * @return 包含编码名称和格式参数的 RTP 载荷
-      */
-     public static RtpPayload defaultVp8RtxRtpPayload() {
-         RtpPayload rtpPayload = new RtpPayload();
-         rtpPayload.setPayloadType(97);
-         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
-         rtpPayload.setEncodingName(CodecType.RTX.getEncodingName());
-         rtpPayload.setClockRate(90000);
-         rtpPayload.setFmtp(new FmtpAttributes(96));
-         return rtpPayload;
-     }
-
-
  }

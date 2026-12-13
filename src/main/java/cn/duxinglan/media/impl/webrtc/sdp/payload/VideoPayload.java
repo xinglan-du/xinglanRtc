@@ -17,9 +17,10 @@
  import cn.duxinglan.sdp.entity.rtp.*;
  import cn.duxinglan.sdp.entity.type.CodecType;
 
+ import org.jspecify.annotations.Nullable;
  import java.util.List;
 
- /** 为 H264 和 VP9 统一构造视频反馈能力及 RTX 关联。 */
+ /** 统一构造视频主载荷、反馈能力及 RTX 关联。 */
  final class VideoPayload {
 
      /** 视频主载荷和重传载荷共用的 RTP 时钟频率，单位 Hz。 */
@@ -35,10 +36,10 @@
       * @param codecType 主编码类型
       * @param payloadType 主媒体 PT
       * @param rtxPayloadType 重传 PT
-      * @param fmtp 主载荷的格式属性
+      * @param fmtp 主载荷的格式属性，允许缺省
       */
      static void addPair(List<RtpPayload> payloads, CodecType codecType, int payloadType,
-                         int rtxPayloadType, FmtpAttributes fmtp) {
+                         int rtxPayloadType, @Nullable FmtpAttributes fmtp) {
          // RFC 4588 第 8.1 节要求 apt 指向同一媒体行的主载荷 PT。
          RtpPayload primary = primary(codecType, payloadType, fmtp);
          payloads.add(primary);
@@ -49,10 +50,10 @@
       * 配置主媒体的时钟与反馈能力。
       * @param codecType 主编码类型
       * @param payloadType 主媒体 PT
-      * @param fmtp 独立的格式属性
+      * @param fmtp 独立的格式属性，允许缺省
       * @return 主媒体载荷
       */
-     static RtpPayload primary(CodecType codecType, int payloadType, FmtpAttributes fmtp) {
+     static RtpPayload primary(CodecType codecType, int payloadType, @Nullable FmtpAttributes fmtp) {
          RtpPayload payload = new RtpPayload();
          payload.setPayloadType(payloadType);
          payload.setEncodingName(codecType.getEncodingName());
