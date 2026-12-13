@@ -27,13 +27,15 @@
  import java.util.Map;
  import java.util.Optional;
 
+ /** 按上行 SSRC 维护接收序列、抖动、码率和 RTCP 报告信息。 */
  @Slf4j
  @Data
  public class InboundRtpStreamStats {
 
 
      private final long ssrc;
-     private final Map<Integer, RtpPayload> rtpPayloads;
+     /** 所属会话执行器更新的当前方向 PT 表，用于读取 RTP 时钟频率。 */
+     private Map<Integer, RtpPayload> rtpPayloads;
 
 
      private final SequenceTracker sequenceTracker = new SequenceTracker();

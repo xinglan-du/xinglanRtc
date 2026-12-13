@@ -27,6 +27,9 @@
  import cn.duxinglan.media.impl.webrtc.extension.RtpHeaderExtensionRegistry;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
  import cn.duxinglan.media.impl.protocol.rtp.payload.NegotiatedRtpPayload;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.RtpPayloadMapping;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.RtpPayloadMappingBuilder;
+ import cn.duxinglan.sdp.entity.type.MediaInfoType;
  import cn.duxinglan.media.impl.webrtc.rtcp.SenderReportSnapshot;
  import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
  import cn.duxinglan.media.impl.webrtc.stats.out.OutboundRtpStreamStats;
@@ -72,7 +75,10 @@
      private final String mid;
 
      /** 源媒体流 PT 对应的格式快照，独立于后续本地 Offer 对 sendInfo 的更新。 */
-     private final Map<Integer, NegotiatedRtpPayload> sourcePayloads;
+     private Map<Integer, NegotiatedRtpPayload> sourcePayloads;
+
+     /** 仅由目标会话执行器整体替换，未确认 Answer 前不允许转发。 */
+     private RtpPayloadMapping payloadMapping = RtpPayloadMapping.EMPTY;
 
 
      /** 源会话的异步反馈入口，只在所属会话执行器中读写。 */
@@ -108,10 +114,52 @@
          this.mid = mid;
          this.outboundMediaLineContext = outboundMediaContext.getMediaLineContext(mid);
          this.consumerEvent = consumerEvent;
+         // 挂载时源执行器会再确认一次最新格式，避免描述快照在异步创建期间过期。
          this.sourcePayloads = Map.copyOf(sourcePayloads);
          this.ssrcs = getInfo().orderedSsrcs();
          this.rtpExtensionProfileSelector = RtpExtensionProfileFactory.create(outboundMediaContext, outboundMediaLineContext);
          log.info("创建一个媒体消费者，发送的ssrc:{}", ssrcs[0]);
+     }
+
+     /**
+      * 从源执行器接收不可变的 PT 快照，与同一源的 RTP 按提交顺序进入目标执行器。
+      * @param payloads 发布媒体行当前已确认的不可变格式表
+      */
+     public void onSourcePayloads(Map<Integer, NegotiatedRtpPayload> payloads) {
+         if (closed.get()) {
+             return;
+         }
+         // 不在源线程直接修改映射，确保更新前排队的包仍使用旧的源格式。
+         boolean submitted = ownerSession.executeMediaTask("更新源载荷格式", () -> {
+             if (!closed.get()) {
+                 sourcePayloads = Map.copyOf(payloads);
+                 refreshPayloadMapping();
+             }
+         });
+         if (!submitted) {
+             // 队列拒绝后无法保证新 PT 的语义，禁止继续使用旧映射发送。
+             log.warn("源载荷更新被拒绝，关闭订阅，sessionId={}, mid={}", ownerSession.getSessionId(), mid);
+             close();
+         }
+     }
+
+     /**
+      * 在目标会话执行器中按最新源格式与下行 Answer 构建映射。
+      * @throws IllegalArgumentException 协商快照的 PT 索引或编码参数类型错误时抛出
+      */
+     public void refreshPayloadMapping() {
+         if (closed.get()) {
+             return;
+         }
+         // 先撤销旧许可，异常或拒绝媒体行时保持停发。订阅创建时沿用源轨道的媒体类型。
+         payloadMapping = RtpPayloadMapping.EMPTY;
+         MediaInfoType type = outboundMediaLineContext.getMediaInfoType();
+         Map<Integer, NegotiatedRtpPayload> targets = outboundMediaLineContext.getAcceptedSendPayloads();
+         payloadMapping = RtpPayloadMappingBuilder.build(type, sourcePayloads, type, targets);
+         // 只替换统计所需的下行格式，保留已发送的包数、字节数和时间戳。
+         for (OutboundRtpStreamStats stats : outboundRtpStream.values()) {
+             stats.setRtpPayloads(getInfo().getRtpPayloads());
+         }
      }
 
      /**
@@ -206,16 +254,25 @@
       */
      @Override
      public void onRtpPacket(RtpPacket packet, List<ExtensionData> extensionData) {
-         if (closed.get() || ownerSession.isClosed()) return;
+         if (closed.get() || ownerSession.isClosed()) {
+             return;
+         }
          RtpForwardingSnapshot snapshot = createForwardingSnapshot(packet, extensionData);
-         if (snapshot == null) return;
+         if (snapshot == null) {
+             return;
+         }
          boolean submitted = false;
          try {
              submitted = ownerSession.executePacketTask("转发RTP", () -> {
-                 if (!closed.get()) handleRtpPacket(snapshot.packet(), snapshot.extensionData());
+                 if (!closed.get()) {
+                     handleRtpPacket(snapshot.packet(), snapshot.extensionData());
+                 }
              }, snapshot::release);
          } finally {
-             if (!submitted) snapshot.release();
+             // 提交被拒时执行器未接管引用，由当前发送方释放。
+             if (!submitted) {
+                 snapshot.release();
+             }
          }
      }
 
@@ -225,15 +282,17 @@
       * @param extensionData 独立扩展副本
       */
      private void handleRtpPacket(RtpPacket packet, List<ExtensionData> extensionData) {
-         // 在目标执行器检查最新 Answer；未确认或格式不兼容时不更新统计、不发送。
-         if (!outboundMediaLineContext.acceptsPayload(sourcePayloads.get((int) packet.getPayloadType()))) {
+         // 仅查询已确认的 PT 表，未命中时不更新发送统计，外层任务仍释放快照。
+         int targetPt = payloadMapping.targetPayloadType(packet.getPayloadType());
+         if (targetPt == RtpPayloadMapping.UNMAPPED) {
              return;
          }
          RtpPacket rtpPacket = new RtpPacket();
          rtpPacket.setVersion(packet.getVersion());
          rtpPacket.setPadding(packet.getPadding());
          rtpPacket.setMarker(packet.getMarker());
-         rtpPacket.setPayloadType(packet.getPayloadType());
+         // 在统计和 SRTP 编码之前仅改写本订阅的副本，保留源序列号和时间戳。
+         rtpPacket.setPayloadType(targetPt);
          rtpPacket.setSequenceNumber(packet.getSequenceNumber());
          rtpPacket.setTimestamp(packet.getTimestamp());
          rtpPacket.setSsrc(ssrcs[0]);
@@ -300,6 +359,7 @@
              return;
          }
          Runnable cleanup = () -> {
+             payloadMapping = RtpPayloadMapping.EMPTY;
              outboundRtpStream.clear();
              mediaStreamControl = null;
              senderClockSnapshot = null;

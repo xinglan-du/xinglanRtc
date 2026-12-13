@@ -430,7 +430,7 @@
 
 
      /**
-      * 按 MID 对比媒体身份和载荷格式，撤销停止或实质参数变化的发布。
+      * 按 MID 更新订阅映射和发布格式，仅在停止或流身份变化时撤销发布。
       *
       * @param mediaContext 已确认的完整媒体上下文
       */
@@ -442,29 +442,41 @@
              log.warn("媒体协商更新不在所属执行器，sessionId:{}", sessionId);
              return;
          }
+         // 同一 Consumer 可同时登记主 SSRC 和 RTX SSRC，只在应答提交后刷新一次。
+         for (Consumer consumer : new HashSet<>(consumers.values())) {
+             if (consumer instanceof WebrtcConsumer webrtcConsumer) {
+                 webrtcConsumer.refreshPayloadMapping();
+             }
+         }
          InboundMediaContext inboundMediaContext = mediaContext.getInboundMediaContext();
          Map<String, InboundMediaContext.InboundMediaLineContext> activeLines = new LinkedHashMap<>();
          for (InboundMediaContext.InboundMediaLineContext line : inboundMediaContext.getInboundMediaLines()) {
              activeLines.put(line.getMid(), line);
          }
-         // 仅 SSRC 归属、分组或载荷格式变化时重建；描述信息和反馈协商不重置 RTP 状态。
+         // 流身份稳定时保留路由和统计，源执行器先通知格式更新，再处理后续 RTP。
          for (String mid : new ArrayList<>(publishedTracks.keySet())) {
              PublishedTrack published = publishedTracks.get(mid);
              InboundMediaContext.InboundMediaLineContext current = activeLines.get(mid);
-             if (current == null || !published.info().hasSamePublicationParameters(current.getInfo())) {
-                 if (current != null) {
-                     log.info("发布媒体参数变化，sessionId:{}, mid:{}, oldSsrcs:{}, newSsrcs:{}, oldPts:{}, newPts:{}",
-                             sessionId, mid, published.info().getSsrcMap().keySet(), current.getInfo().getSsrcMap().keySet(),
-                             published.info().getNegotiatedPayloads().keySet(), current.getInfo().getNegotiatedPayloads().keySet());
+             if (current != null && published.info().hasSameStreamIdentity(current.getInfo())) {
+                 if (!published.info().hasSamePayloads(current.getInfo())) {
+                     MediaLineInfo.Info snapshot = current.getInfo().snapshot();
+                     published.producer().refreshSourcePayloads();
+                     publishedTracks.put(mid, new PublishedTrack(published.producer(), snapshot));
                  }
-                 publishedTracks.remove(mid);
-                 producers.values().removeIf(producer -> producer == published.producer());
-                 if (router != null) {
-                     router.unpublish(sessionId, published.producer());
-                 }
-                 published.producer().close();
-                 log.info("撤销媒体发布，sessionId:{}, mid:{}", sessionId, mid);
+                 continue;
              }
+             if (current != null) {
+                 log.info("发布媒体参数变化，sessionId:{}, mid:{}, oldSsrcs:{}, newSsrcs:{}, oldPts:{}, newPts:{}",
+                         sessionId, mid, published.info().getSsrcMap().keySet(), current.getInfo().getSsrcMap().keySet(),
+                         published.info().getNegotiatedPayloads().keySet(), current.getInfo().getNegotiatedPayloads().keySet());
+             }
+             publishedTracks.remove(mid);
+             producers.values().removeIf(producer -> producer == published.producer());
+             if (router != null) {
+                 router.unpublish(sessionId, published.producer());
+             }
+             published.producer().close();
+             log.info("撤销媒体发布，sessionId:{}, mid:{}", sessionId, mid);
          }
          for (InboundMediaContext.InboundMediaLineContext line : activeLines.values()) {
              if (publishedTracks.containsKey(line.getMid())) {

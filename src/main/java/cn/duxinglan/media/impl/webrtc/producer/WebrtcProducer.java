@@ -26,6 +26,7 @@
  import cn.duxinglan.media.impl.protocol.rtp.RtpExtension;
  import cn.duxinglan.media.impl.protocol.rtp.RtpPacket;
  import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
+ import cn.duxinglan.media.impl.webrtc.consumer.WebrtcConsumer;
  import cn.duxinglan.media.impl.webrtc.rtcp.ReceiverReportSnapshot;
  import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo;
  import cn.duxinglan.media.impl.webrtc.stats.in.InboundRtpStreamStats;
@@ -101,6 +102,23 @@
      @Override
      public long[] getSsrc() {
          return inboundMediaLineContext.getAllSsrc();
+     }
+
+     /**
+      * 源会话确认同一轨道的格式变化后，主动更新统计时钟表和订阅映射。
+      */
+     public void refreshSourcePayloads() {
+         MediaLineInfo.Info info = inboundMediaLineContext.getInfo();
+         // SSRC 未变时保留序号、丢包和 RTCP 统计，抖动统计按下一包的实际时钟调整。
+         for (InboundRtpStreamStats stats : inboundRtpStreams.values()) {
+             stats.setRtpPayloads(info.getRtpPayloads());
+         }
+         // 与 onRtpPacket 在同一源执行器串行调用，不跨线程读取目标会话状态。
+         for (MediaSink sink : sinks) {
+             if (sink instanceof WebrtcConsumer consumer) {
+                 consumer.onSourcePayloads(info.getNegotiatedPayloads());
+             }
+         }
      }
 
      /**
@@ -249,7 +267,14 @@
                  }
                  if (!sinks.contains(sink)) {
                      sink.addMediaStreamControl(this);
-                     if (sink.isClosed()) { result.complete(false); return; }
+                     // 创建描述和实际挂载之间可能又完成了一次协商，首包前补发当前快照。
+                     if (sink instanceof WebrtcConsumer consumer) {
+                         consumer.onSourcePayloads(inboundMediaLineContext.getInfo().getNegotiatedPayloads());
+                     }
+                     if (sink.isClosed()) {
+                         result.complete(false);
+                         return;
+                     }
                      if (latestClock != null) sink.onSenderClockSnapshot(latestClock);
                      sinks.add(sink);
                  }

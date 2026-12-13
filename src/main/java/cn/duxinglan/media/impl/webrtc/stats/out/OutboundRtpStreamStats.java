@@ -73,21 +73,8 @@
       */
      private final long ssrc;
 
-     /**
-      * 表示 RTP 负载类型的映射关系，用于存储负载类型 (Payload Type) 与其相关联的
-      * {@link RtpPayload} 实例之间的映射。
-      * <p>
-      * 该变量的用途包括：
-      * 1. 根据接收到的 RTP 数据包的负载类型，快速检索对应的负载信息，如编码类型、时钟速率等。
-      * 2. 在媒体协商过程中，建立媒体流的负载类型与编码格式之间的匹配关系。
-      * 3. 提供与 RTP 数据包解析和处理相关的上下文信息。
-      * <p>
-      * 键 (Key) 表示负载类型，通常值域为 0 到 127，根据 RTP 标准协议定义。
-      * 值 (Value) 是 {@link RtpPayload} 实例，表示负载类型对应的详细描述信息。
-      * <p>
-      * 该映射是不可变的 (final)，初始化后的内容不会被修改。
-      */
-     private final Map<Integer, RtpPayload> rtpPayloads;
+     /** 由目标会话执行器在重新协商后替换，按改写后的 7 位下行 PT 查询时钟频率。 */
+     private Map<Integer, RtpPayload> rtpPayloads;
 
      /**
       * 表示已发送的 RTP 数据包总数。

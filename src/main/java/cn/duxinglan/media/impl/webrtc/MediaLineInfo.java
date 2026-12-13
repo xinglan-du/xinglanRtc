@@ -193,15 +193,22 @@ public class MediaLineInfo {
 
 
         /**
-         * 比较发布生命周期所需的媒体身份和双方已确认的载荷格式。
-         * @param other 当前协商参数
-         * @return SSRC、分组和格式均未改变时为 true
+         * 判断是否仍为同一组 RTP 流，单纯的格式变化不更换下行 SSRC。
+         * @param other 本次协商确认的媒体信息
+         * @return SSRC 及分组均未变化时为 true
          */
-        public boolean hasSamePublicationParameters(Info other) {
-            // CNAME/MSID 是描述信息，RTCP 反馈可独立更新；这些变化不应更换下行 SSRC。
-            if (!ssrcMap.keySet().equals(other.ssrcMap.keySet())
-                    || !new HashSet<>(ssrcGroups).equals(new HashSet<>(other.ssrcGroups))
-                    || !negotiatedPayloads.keySet().equals(other.negotiatedPayloads.keySet())) {
+        public boolean hasSameStreamIdentity(Info other) {
+            return ssrcMap.keySet().equals(other.ssrcMap.keySet())
+                    && new HashSet<>(ssrcGroups).equals(new HashSet<>(other.ssrcGroups));
+        }
+
+        /**
+         * 比较已确认格式，忽略不影响转发的反馈能力和描述信息。
+         * @param other 当前协商参数
+         * @return PT 集合及其格式均未改变时为 true
+         */
+        public boolean hasSamePayloads(Info other) {
+            if (!negotiatedPayloads.keySet().equals(other.negotiatedPayloads.keySet())) {
                 return false;
             }
             return negotiatedPayloads.entrySet().stream()
@@ -253,15 +260,16 @@ public class MediaLineInfo {
         }
 
 
-        /**
-         * 使用统一 PT 表进行保守匹配，不对不同编码参数进行转码或推测兼容性。
-         * @param sourcePayload 源媒体流载荷格式
-         * @return PT、编码、时钟、声道和格式参数均一致时返回 true
-         */
+        /** @return 下行媒体类型 */
         @Override
-        public boolean acceptsPayload(NegotiatedRtpPayload sourcePayload) {
-            // 只读取已确认快照，未协商的源 PT 或下行 PT 均不允许发送。
-            return sourcePayload != null && sourcePayload.hasSameFormat(acceptedSendPayloads.get(sourcePayload.payloadType()));
+        public MediaInfoType getMediaInfoType() {
+            return mediaInfoType;
+        }
+
+        /** @return 仅包含当前已确认发送格式的有序只读快照 */
+        @Override
+        public Map<Integer, NegotiatedRtpPayload> getAcceptedSendPayloads() {
+            return acceptedSendPayloads;
         }
 
         /**

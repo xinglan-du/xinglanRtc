@@ -83,12 +83,11 @@
           */
          boolean isExtMapAllowMixed();
 
-         /**
-          * 检查源载荷是否符合已经确认的下行格式；未收到 Answer 时返回 false。
-          * @param sourcePayload 源媒体流使用的载荷格式
-          * @return 当前下行是否允许转发该格式
-          */
-         boolean acceptsPayload(NegotiatedRtpPayload sourcePayload);
+         /** @return 下行媒体行的音视频类型 */
+         MediaInfoType getMediaInfoType();
+
+         /** @return 按下行协商顺序排列的只读格式表，尚未确认或被拒绝时为空 */
+         Map<Integer, NegotiatedRtpPayload> getAcceptedSendPayloads();
 
      }
  }
