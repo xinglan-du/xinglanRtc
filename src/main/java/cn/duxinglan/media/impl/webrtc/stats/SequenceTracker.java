@@ -14,39 +14,50 @@
  package cn.duxinglan.media.impl.webrtc.stats;
 
 
+ import lombok.AccessLevel;
  import lombok.Getter;
  import lombok.ToString;
- import lombok.extern.slf4j.Slf4j;
 
- import java.util.HashSet;
- import java.util.Set;
+ import java.util.BitSet;
 
  /**
-  * SequenceTracker 类用于跟踪 RTP 序列号的状态，包括计算丢包数量、乱序数量、
-  * 期望接收数量以及丢包率等信息。
-  * <p>
-  * 功能特点：
-  * 1. 根据 16 位序列号扩展为完整的 32 位序列号，解决回环问题。
-  * 2. 统计收到的总序列号数量、乱序数量以及重复的序列号数量。
-  * 3. 提供丢包统计功能，包括计算丢包数量与丢包率。
-  * <p>
-  * 用途：
-  * 适用于需要进行序列号完整性与丢包分析的实时通信场景。
+  * 在所属媒体执行器内按 SSRC 跟踪 RTP 扩展序列号，使用固定容量的环形位图去重。
+  * 位图仅保留可识别的乱序范围，接收和丢包统计覆盖整条流。
   */
- @Slf4j
  @Getter
  @ToString
  public class SequenceTracker {
 
+     /** RTP 序列号为无符号 16 位，半个序号空间是环形比较的边界。 */
+     private static final int HALF_RANGE = 1 << 15;
 
+     /** 覆盖最高序号及之前半个序号空间，包含恰好相差半圈的旧包。 */
+     private static final int WINDOW_SIZE = HALF_RANGE + 1;
+
+     /** 最近收到的扩展序号对应的槽位，仅由本实例维护。 */
+     @Getter(AccessLevel.NONE)
+     @ToString.Exclude
+     private final BitSet receivedWindow = new BitSet(WINDOW_SIZE);
+
+     /** 首包的无符号 16 位序号，未收到时为 -1。 */
      private long baseSeq = -1;
+
+     /** 包含回绕次数的最高扩展序号，未收到时为 -1。 */
      private long highestSeq = -1;
 
+     /** 去重后累计收到的包数。 */
      private long received = 0;
 
+     /** 首次收到且落后于最高扩展序号的包数。 */
      private long outOfOrder = 0;
+
+     /**
+      * 记录接收到的重复数据包数量。
+      *
+      * 当收到的序列号已被记录为已接收时，该值用于累计重复出现的次数，
+      * 可用于序列跟踪和接收统计分析。
+      */
      private long duplicate = 0;
-     private final Set<Long> seenSeqs = new HashSet<>();
 
      /**
       * 上一次生成 Receiver Report 时的 expected。
@@ -59,51 +70,56 @@
      private long lastReceived;
 
 
+     /**
+      * 按 RFC 3550 附录 A.1 的序列号回绕语义更新接收统计。
+      * @param seq16 RTP 序列号，仅使用低 16 位
+      */
      public void onPacket(int seq16) {
-
          long seq = seq16 & 0xFFFFL;
-
          if (baseSeq < 0) {
+             // 首包确定统计起点，初始位图为空。
              baseSeq = seq;
              highestSeq = seq;
              received = 1;
-             seenSeqs.add(seq);
+             receivedWindow.set(Math.floorMod(seq, WINDOW_SIZE));
              return;
          }
 
          long extSeq = extend(seq, highestSeq);
-         if (!seenSeqs.add(extSeq)) {
+         // 首包靠近零时，上一轮迟到包的扩展序号可能为负。
+         int slot = Math.floorMod(extSeq, WINDOW_SIZE);
+         if (extSeq > highestSeq) {
+             // 前进距离小于一圈。清除新进入窗口的所有槽位，跳过的缺包仍允许稍后补收。
+             int previous = Math.floorMod(highestSeq, WINDOW_SIZE);
+             if (slot > previous) {
+                 receivedWindow.clear(previous + 1, slot + 1);
+             } else {
+                 receivedWindow.clear(previous + 1, WINDOW_SIZE);
+                 receivedWindow.clear(0, slot + 1);
+             }
+             highestSeq = extSeq;
+         } else if (receivedWindow.get(slot)) {
              duplicate++;
              return;
-         }
-
-         if (extSeq > highestSeq) {
-             received++;
-             highestSeq = extSeq;
-
          } else {
              outOfOrder++;
-             // late packet 依然算作已收到，避免把乱序包误计为丢包
-             received++;
          }
+
+         // 新包和首次补到的乱序包各计一次，重复包不改变 RR 接收计数。
+         receivedWindow.set(slot);
+         received++;
      }
 
      /**
-      * 根据给定的当前序列号和参考序列号，扩展生成完整的32位序列号。
-      * 通过参考序列号计算当前序列号的实际位置，从而解决16位序列号的回环问题。
-      *
-      * @param seq 当前收到的16位序列号
-      * @param ref 用于参考的32位基准序列号
-      * @return 扩展后的完整32位序列号
+      * 将无符号 16 位序号映射到最高序号附近的扩展序号。
+      * @param seq 当前无符号 16 位序号
+      * @param ref 已接收的最高扩展序号
+      * @return 相对参考值的偏移在 [-32768, 32767] 内的扩展序号
       */
      private long extend(long seq, long ref) {
-         long refLow = ref & 0xFFFFL;
-         long diff = seq - refLow;
-
-         if (diff > 32767) diff -= 65536;
-         else if (diff < -32768) diff += 65536;
-
-         return ref + diff;
+         // 取低 16 位再以有符号差解释，半圈边界保持原有的向后判定。
+         int delta = (short) ((seq - ref) & 0xFFFFL);
+         return ref + delta;
      }
 
      /**

@@ -14,68 +14,74 @@
  package cn.duxinglan.media.impl.webrtc.stats;
 
 
- import lombok.Getter;
- import lombok.ToString;
-
  import java.util.ArrayDeque;
  import java.util.Deque;
+ import java.util.concurrent.TimeUnit;
 
  /**
-  * BitrateTracker 用于统计一段时间窗口内的数据传输速率（比特率）。
-  * <p>
-  * 特性：
-  * 1. 使用一个固定大小的滑动窗口存储时间戳和数据字节数的采样信息。
-  * 2. 根据滑动窗口中的数据计算当前的比特率。
-  * <p>
-  * 方法：
-  * - {@code onPacket(long nowNs, int bytes)}：用于记录一个新的数据包传输信息。
-  * 根据当前时间戳和窗口滑动算法，更新滑动窗口内容，并计算当前比特率。
-  * <p>
-  * 使用场景：
-  * 适用于流媒体、实时通信等需要实时统计数据传输速率的场景。
+  * 在所属媒体执行器内按包更新最近一秒的接收码率。
+  * 每个样本只入队和出队各一次，单包更新的摊销时间复杂度为 O(1)。
   */
- @Getter
  public class BitrateTracker {
 
+     /** 一秒统计窗口的长度，单位为纳秒。 */
+     private static final long WINDOW_NS = TimeUnit.SECONDS.toNanos(1);
 
+     /** 按到达时间排列的样本，队首为最早的包。 */
      private final Deque<Sample> window = new ArrayDeque<>();
 
-     private long bitrateBps;
+     /** 窗口内所有包的累计字节数。 */
+     private long windowBytes;
 
+     /**
+      * 更新以当前包到达时刻为终点的一秒滑动窗口。
+      * @param nowNs 单调时钟的到达时间，单位为纳秒，按到达顺序传入
+      * @param bytes 当前包的字节数
+      */
      public void onPacket(long nowNs, int bytes) {
+         // 时间差恰好为一秒的样本仍计入窗口，沿用原有边界。
+         while (!window.isEmpty() && nowNs - window.getFirst().ts() > WINDOW_NS) {
+             windowBytes -= window.removeFirst().bytes();
+         }
 
+         // 仅累计新包，避免逐包遍历整个窗口。
          window.addLast(new Sample(nowNs, bytes));
-
-         long cutoff = nowNs - 1_000_000_000L;
-
-         while (!window.isEmpty() && window.peekFirst().ts < cutoff) {
-             window.pollFirst();
-         }
-
-         long sum = 0;
-         for (Sample s : window) {
-             sum += s.bytes;
-         }
-
-         bitrateBps = sum * 8;
+         windowBytes += bytes;
      }
 
+     /**
+      * 获取最近一次收包时更新的码率。
+      * @return 一秒窗口内的比特数，单位为 bit/s
+      */
+     public long getBitrateBps() {
+         return windowBytes * Byte.SIZE;
+     }
+
+     /**
+      * 获取当前窗口快照，防止外部修改队列导致累计字节数失准。
+      * @return 按到达时间排列的独立样本队列
+      */
+     public Deque<Sample> getWindow() {
+         return new ArrayDeque<>(window);
+     }
+
+     /**
+      * 输出当前窗口的统计摘要。
+      * @return 样本数量和最近一次收包时的码率
+      */
      @Override
      public String toString() {
          return "BitrateTracker{" +
                  "window=" + window.size() +
-                 ", bitrateBps=" + bitrateBps +
+                 ", bitrateBps=" + getBitrateBps() +
                  '}';
      }
 
-     @ToString
-     private static class Sample {
-         long ts;
-         long bytes;
-
-         Sample(long ts, long bytes) {
-             this.ts = ts;
-             this.bytes = bytes;
-         }
+     /**
+      * 单个入站包的码率样本。
+      * @param ts 单调时钟的到达时间，单位为纳秒
+      * @param bytes 数据包字节数
+      */
+     private record Sample(long ts, int bytes) {
      }
  }
