@@ -19,84 +19,23 @@
  import cn.duxinglan.sdp.entity.type.CodecType;
  import cn.duxinglan.sdp.entity.rtp.*;
 
- /**
-  * 定义服务端默认 SDP 中 VP9 主媒体载荷及其 RTX 载荷。
-  */
+ import java.util.List;
+
+ /** 按指定配置追加 VP9 主载荷和 RTX。 */
  public class VP9Payload {
 
      /**
-      * 构造 VP9 载荷参数，编码名称统一取自 CodecType。
-      * @return 包含编码名称和格式参数的 RTP 载荷
+      * 追加一组显式声明 Profile 的 VP9 默认格式。
+      * @param payloads 视频格式列表
+      * @param payloadType 主媒体 PT
+      * @param rtxPayloadType 重传 PT
+      * @param profile VP9 编码配置
       */
-     public static RtpPayload defaultVp9Pt98RtpPayload() {
-         RtpPayload rtpPayload = new RtpPayload();
-         rtpPayload.setPayloadType(98);
-         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
-         rtpPayload.setEncodingName(CodecType.VP9.getEncodingName());
-         rtpPayload.setClockRate(90000);
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
-
-         // 默认 Offer 显式声明配置，保持原有 PT 与 Profile 的对应关系。
-         VP9Parameters parameters = new VP9Parameters(VP9Parameters.Profile.PROFILE_0, true);
-         rtpPayload.setFmtp(CodecHandlerRegistry.toFmtpAttributes(CodecType.VP9, parameters));
-
-         return rtpPayload;
-     }
-
-     /**
-      * 构造 RTX 载荷参数，编码名称统一取自 CodecType。
-      * @return 包含编码名称和格式参数的 RTP 载荷
-      */
-     public static RtpPayload defaultVp9Pt99RtxRtpPayload() {
-         RtpPayload rtpPayload = new RtpPayload();
-         rtpPayload.setPayloadType(99);
-         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
-         rtpPayload.setEncodingName(CodecType.RTX.getEncodingName());
-         rtpPayload.setClockRate(90000);
-         rtpPayload.setFmtp(new FmtpAttributes(98));
-         return rtpPayload;
-     }
-
-
-     /**
-      * 构造 VP9 载荷参数，编码名称统一取自 CodecType。
-      * @return 包含编码名称和格式参数的 RTP 载荷
-      */
-     public static RtpPayload defaultVp9Pt100RtpPayload() {
-         RtpPayload rtpPayload = new RtpPayload();
-         rtpPayload.setPayloadType(100);
-         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
-         rtpPayload.setEncodingName(CodecType.VP9.getEncodingName());
-         rtpPayload.setClockRate(90000);
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
-
-         // 默认 Offer 显式声明配置，保持原有 PT 与 Profile 的对应关系。
-         VP9Parameters parameters = new VP9Parameters(VP9Parameters.Profile.PROFILE_2, true);
-         rtpPayload.setFmtp(CodecHandlerRegistry.toFmtpAttributes(CodecType.VP9, parameters));
-
-         return rtpPayload;
-     }
-
-     /**
-      * 创建 VP9 Profile 2 的 RTX 载荷定义。
-      * @return PT 为 101、关联主媒体载荷 PT 为 100 的 RTX 格式
-      */
-     /**
-      * 构造 RTX 载荷参数，编码名称统一取自 CodecType。
-      * @return 包含编码名称和格式参数的 RTP 载荷
-      */
-     public static RtpPayload defaultVp9Pt101RtxRtpPayload() {
-         RtpPayload rtpPayload = new RtpPayload();
-         // PT 99 已分配给 Profile 0 的 RTX，重复使用会覆盖该格式的 apt。
-         rtpPayload.setPayloadType(101);
-         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
-         rtpPayload.setEncodingName(CodecType.RTX.getEncodingName());
-         rtpPayload.setClockRate(90000);
-         rtpPayload.setFmtp(new FmtpAttributes(100));
-         return rtpPayload;
+     public static void addVP9(List<RtpPayload> payloads, int payloadType, int rtxPayloadType,
+                               VP9Parameters.Profile profile) {
+         // 默认 Offer 显式声明 Profile 0，保持与原有严格格式校验兼容。
+         VP9Parameters parameters = new VP9Parameters(profile, true);
+         FmtpAttributes fmtp = CodecHandlerRegistry.toFmtpAttributes(CodecType.VP9, parameters);
+         VideoPayload.addPair(payloads, CodecType.VP9, payloadType, rtxPayloadType, fmtp);
      }
  }

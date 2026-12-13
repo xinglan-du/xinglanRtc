@@ -33,6 +33,7 @@ public final class CodecHandlerRegistry {
         // 只登记已实现的策略，避免其他编码误用 VP9 的匹配规则。
         EnumMap<CodecType, CodecHandler<?>> handlers = new EnumMap<>(CodecType.class);
         handlers.put(CodecType.VP9, new VP9CodecHandler());
+        handlers.put(CodecType.H264, new H264CodecHandler());
         HANDLERS = java.util.Collections.unmodifiableMap(handlers);
     }
 

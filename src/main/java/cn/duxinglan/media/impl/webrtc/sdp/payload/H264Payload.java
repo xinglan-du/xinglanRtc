@@ -14,70 +14,36 @@
  package cn.duxinglan.media.impl.webrtc.sdp.payload;
 
 
+ import cn.duxinglan.media.impl.protocol.rtp.payload.CodecHandlerRegistry;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.H264CodecHandler;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.Level;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.PacketizationMode;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.Profile;
  import cn.duxinglan.sdp.entity.type.CodecType;
+ import java.util.List;
+ import java.util.Map;
  import cn.duxinglan.sdp.entity.rtp.*;
 
  /** 构造 H264 主媒体及 RTX 的默认 SDP 载荷参数。 */
  public class H264Payload {
 
 
-     public static RtpPayload defaultH264Pt103RtpPayload() {
-         return defaultH264RtpPayload(103, "1", "1", "42001f");
+     /**
+      * 追加 H264 默认主载荷及对应的 RTX。
+      * @param payloads 视频格式列表
+      * @param payloadType 主媒体 PT
+      * @param rtxPayloadType 重传 PT
+      * @param profile 编码子配置
+      * @param mode 分包模式
+      */
+     public static void addH264(List<RtpPayload> payloads, int payloadType, int rtxPayloadType,
+                                Profile profile, PacketizationMode mode) {
+         // 默认 Offer 统一使用 Level 3.1 并允许级别不对称。
+         H264Parameters parameters = new H264Parameters(profile, Level.LEVEL_3_1, mode, true, Map.of());
+         FmtpAttributes fmtp = CodecHandlerRegistry.toFmtpAttributes(CodecType.H264, parameters);
+         VideoPayload.addPair(payloads, CodecType.H264, payloadType, rtxPayloadType, fmtp);
      }
-
-     public static RtpPayload defaultH264Pt104RtxRtpPayload() {
-         return defaultH264RtxRtpPayload(104, 103);
-     }
-
-     public static RtpPayload defaultH264Pt107RtpPayload() {
-         return defaultH264RtpPayload(107, "1", "0", "42001f");
-     }
-
-     public static RtpPayload defaultH264Pt108RtxRtpPayload() {
-         return defaultH264RtxRtpPayload(108, 107);
-     }
-
-     public static RtpPayload defaultH264Pt109RtpPayload() {
-         return defaultH264RtpPayload(109, "1", "1", "42e01f");
-     }
-
-     public static RtpPayload defaultH264Pt114RtxRtpPayload() {
-         return defaultH264RtxRtpPayload(114, 109);
-     }
-
-     public static RtpPayload defaultH264Pt115RtpPayload() {
-         return defaultH264RtpPayload(115, "1", "0", "42e01f");
-     }
-
-     public static RtpPayload defaultH264Pt116RtxRtpPayload() {
-         return defaultH264RtxRtpPayload(116, 115);
-     }
-
-
-     public static RtpPayload defaultH264Pt117RtpPayload() {
-         return defaultH264RtpPayload(117, "1", "1", "4d001f");
-     }
-
-     public static RtpPayload defaultH264Pt118RtxRtpPayload() {
-         return defaultH264RtxRtpPayload(118, 117);
-     }
-
-     public static RtpPayload defaultH264Pt39RtpPayload() {
-         return defaultH264RtpPayload(39, "1", "0", "4d001f");
-     }
-
-     public static RtpPayload defaultH264Pt40RtxRtpPayload() {
-         return defaultH264RtxRtpPayload(40, 39);
-     }
-
-     public static RtpPayload defaultH264Pt119RtpPayload() {
-         return defaultH264RtpPayload(119, "1", "1", "64001f");
-     }
-
-     public static RtpPayload defaultH264Pt120RtxRtpPayload() {
-         return defaultH264RtxRtpPayload(120, 119);
-     }
-
 
      /**
       * 构造 H264 载荷参数，编码名称统一取自 CodecType。
@@ -89,29 +55,9 @@
       */
      public static RtpPayload defaultH264RtpPayload(
              int payloadType, String levelAsymmetryAllowed, String packetizationMode, String profileLevelId) {
-         RtpPayload rtpPayload = new RtpPayload();
-         rtpPayload.setPayloadType(payloadType);
-         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
-         rtpPayload.setEncodingName(CodecType.H264.getEncodingName());
-         rtpPayload.setClockRate(90000);
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.CCM, RtcpFeedbackParam.PLI));
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK));
-         rtpPayload.addRtcpFb(new RtcpFeedback(RtcpFeedbackType.NACK, RtcpFeedbackParam.PLI));
-
-         FmtpAttributes fmtpAttributes = new FmtpAttributes();
-         if (levelAsymmetryAllowed != null) {
-             fmtpAttributes.putParam("level-asymmetry-allowed", levelAsymmetryAllowed);
-         }
-         if (packetizationMode != null) {
-             fmtpAttributes.putParam("packetization-mode", packetizationMode);
-
-         }
-         if (profileLevelId != null) {
-             fmtpAttributes.putParam("profile-level-id", profileLevelId);
-         }
-
-         rtpPayload.setFmtp(fmtpAttributes);
-         return rtpPayload;
+         // 保留旧接口的可选参数语义，未传入的字段不补写到 SDP。
+         return VideoPayload.primary(CodecType.H264, payloadType,
+                 H264CodecHandler.explicitAttributes(levelAsymmetryAllowed, packetizationMode, profileLevelId));
      }
 
      /**
@@ -121,13 +67,6 @@
       * @return 包含编码名称和格式参数的 RTP 载荷
       */
      public static RtpPayload defaultH264RtxRtpPayload(int payloadType, int associatedPayloadType) {
-         RtpPayload rtpPayload = new RtpPayload();
-         rtpPayload.setPayloadType(payloadType);
-         // 使用稳定的协议名称，避免枚举重命名影响 SDP。
-         rtpPayload.setEncodingName(CodecType.RTX.getEncodingName());
-         rtpPayload.setClockRate(90000);
-         rtpPayload.setFmtp(new FmtpAttributes(associatedPayloadType));
-         return rtpPayload;
+         return VideoPayload.rtx(payloadType, associatedPayloadType);
      }
-
  }

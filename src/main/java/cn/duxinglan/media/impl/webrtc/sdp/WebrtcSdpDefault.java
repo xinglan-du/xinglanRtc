@@ -13,6 +13,9 @@
   */
 package cn.duxinglan.media.impl.webrtc.sdp;
 
+import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.PacketizationMode;
+import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.Profile;
+import cn.duxinglan.media.impl.protocol.rtp.payload.VP9Parameters;
 import cn.duxinglan.sdp.entity.type.CodecType;
 import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
 import cn.duxinglan.media.impl.webrtc.sdp.payload.AV1Payload;
@@ -141,6 +144,10 @@ public class WebrtcSdpDefault {
     }
 
 
+    /**
+     * 按 Offer 优先级追加默认视频格式，每个主载荷后紧跟其 RTX。
+     * @param videoRtpPayloads 接收默认格式的可变列表
+     */
     public static void defaultVideoRtpPayload(List<RtpPayload> videoRtpPayloads) {
         //AV1
         RtpPayload av1RtpPayload = AV1Payload.defaultAV1RtpPayload();
@@ -148,16 +155,9 @@ public class WebrtcSdpDefault {
         videoRtpPayloads.add(av1RtpPayload);
         videoRtpPayloads.add(av1RtxRtpPayload);
 
-        //VP9 1
-        RtpPayload vp998RtpPayload = VP9Payload.defaultVp9Pt98RtpPayload();
-        RtpPayload vp999RtxRtpPayload = VP9Payload.defaultVp9Pt99RtxRtpPayload();
-        videoRtpPayloads.add(vp998RtpPayload);
-        videoRtpPayloads.add(vp999RtxRtpPayload);
-        //VP9 2
-        RtpPayload vp9100RtpPayload = VP9Payload.defaultVp9Pt100RtpPayload();
-        RtpPayload vp9101RtxRtpPayload = VP9Payload.defaultVp9Pt101RtxRtpPayload();
-        videoRtpPayloads.add(vp9100RtpPayload);
-        videoRtpPayloads.add(vp9101RtxRtpPayload);
+        // 同组的第二个 PT 用于重传，apt 从主载荷取得。
+        VP9Payload.addVP9(videoRtpPayloads, 98, 99, VP9Parameters.Profile.PROFILE_0);
+        VP9Payload.addVP9(videoRtpPayloads, 100, 101, VP9Parameters.Profile.PROFILE_2);
 
         //VP8
         RtpPayload vp8RtpPayload = VP8Payload.defaultVp8RtpPayload();
@@ -165,37 +165,14 @@ public class WebrtcSdpDefault {
         videoRtpPayloads.add(vp8RtpPayload);
         videoRtpPayloads.add(vp8RtxRtpPayload);
 
-        //H264 1
-        RtpPayload h264Pt103RtpPayload = H264Payload.defaultH264Pt103RtpPayload();
-        RtpPayload h264Pt104RtxRtpPayload = H264Payload.defaultH264Pt104RtxRtpPayload();
-        RtpPayload h264Pt107RtpPayload = H264Payload.defaultH264Pt107RtpPayload();
-        RtpPayload h264Pt108RtxRtpPayload = H264Payload.defaultH264Pt108RtxRtpPayload();
-        RtpPayload h264Pt109RtpPayload = H264Payload.defaultH264Pt109RtpPayload();
-        RtpPayload h264Pt114RtxRtpPayload = H264Payload.defaultH264Pt114RtxRtpPayload();
-        RtpPayload h264Pt115RtpPayload = H264Payload.defaultH264Pt115RtpPayload();
-        RtpPayload h264Pt116RtxRtpPayload = H264Payload.defaultH264Pt116RtxRtpPayload();
-        RtpPayload h264Pt117RtpPayload = H264Payload.defaultH264Pt117RtpPayload();
-        RtpPayload h264Pt118RtxRtpPayload = H264Payload.defaultH264Pt118RtxRtpPayload();
-        RtpPayload h264Pt39RtpPayload = H264Payload.defaultH264Pt39RtpPayload();
-        RtpPayload h264Pt40RtxRtpPayload = H264Payload.defaultH264Pt40RtxRtpPayload();
-        RtpPayload h264Pt119RtpPayload = H264Payload.defaultH264Pt119RtpPayload();
-        RtpPayload h264Pt120RtxRtpPayload = H264Payload.defaultH264Pt120RtxRtpPayload();
-
-        videoRtpPayloads.add(h264Pt103RtpPayload);
-        videoRtpPayloads.add(h264Pt104RtxRtpPayload);
-        videoRtpPayloads.add(h264Pt107RtpPayload);
-        videoRtpPayloads.add(h264Pt108RtxRtpPayload);
-        videoRtpPayloads.add(h264Pt109RtpPayload);
-        videoRtpPayloads.add(h264Pt114RtxRtpPayload);
-        videoRtpPayloads.add(h264Pt115RtpPayload);
-        videoRtpPayloads.add(h264Pt116RtxRtpPayload);
-        videoRtpPayloads.add(h264Pt117RtpPayload);
-        videoRtpPayloads.add(h264Pt118RtxRtpPayload);
-        videoRtpPayloads.add(h264Pt39RtpPayload);
-        videoRtpPayloads.add(h264Pt40RtxRtpPayload);
-        videoRtpPayloads.add(h264Pt119RtpPayload);
-        videoRtpPayloads.add(h264Pt120RtxRtpPayload);
-
+        // 保留既有优先级，RTX 编号不要求与主 PT 连续。
+        H264Payload.addH264(videoRtpPayloads, 103, 104, Profile.BASELINE, PacketizationMode.NON_INTERLEAVED);
+        H264Payload.addH264(videoRtpPayloads, 107, 108, Profile.BASELINE, PacketizationMode.SINGLE_NAL);
+        H264Payload.addH264(videoRtpPayloads, 109, 114, Profile.CONSTRAINED_BASELINE, PacketizationMode.NON_INTERLEAVED);
+        H264Payload.addH264(videoRtpPayloads, 115, 116, Profile.CONSTRAINED_BASELINE, PacketizationMode.SINGLE_NAL);
+        H264Payload.addH264(videoRtpPayloads, 117, 118, Profile.MAIN, PacketizationMode.NON_INTERLEAVED);
+        H264Payload.addH264(videoRtpPayloads, 39, 40, Profile.MAIN, PacketizationMode.SINGLE_NAL);
+        H264Payload.addH264(videoRtpPayloads, 119, 120, Profile.HIGH, PacketizationMode.NON_INTERLEAVED);
     }
 
 
