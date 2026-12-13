@@ -853,30 +853,13 @@
      }
 
      /**
-      * 设置远程的会话描述。
-      * 该方法将远程会话描述(SessionDescription)解析并更新当前会话的相关信息，例如远程的ICE信息、
-      * 媒体描述等，同时触发对应的事件回调以通知处理模块完成进一步的操作。
-      *
-      * @param remoteSessionDescription 远程会话描述对象，包含多个媒体流和其配置的详细信息，
-      *                                 例如ICE信息、媒体行信息等。
-      * @throws IllegalArgumentException 媒体行身份、顺序或参数非法时抛出
-      * @throws IllegalStateException 无法生成有效应答时抛出
-      */
-     public void setRemoteDescription(SessionDescription remoteSessionDescription) {
-         setRemoteDescription(new RTCSessionDescriptionInit(RTCSdpType.OFFER,
-                 sessionDescriptionToWebrtcStr(remoteSessionDescription)));
-
-     }
-
-
-     /**
       * 设置本地会话描述。
       * 此方法会处理传入的本地会话描述并更新相应的媒体流信息。
       *
       * @param localSessionDescription 传入的本地会话描述对象。包含了媒体描述信息，
       *                                用于更新媒体行的发送格式，不改变消费者版本持有的 SSRC。
       */
-     public void setLocalDescription(SessionDescription localSessionDescription) {
+     private void setLocalDescription(SessionDescription localSessionDescription) {
          this.localSessionDescription = localSessionDescription;
          // 下行 SSRC 属于消费者版本，不能被 inactive Answer 中的空 SSRC 覆盖。
          for (MediaDescription description : localSessionDescription.getMediaDescriptions()) {
@@ -887,8 +870,14 @@
          }
      }
 
-     public RTCSessionDescriptionInit createOffer() throws Exception {
+     /**
+      * 保存本轮本地描述，供远端 Answer 到达时核对。
+      * @return 包含本地 SDP 文本的 Offer
+      * @throws Exception 构造本地会话描述失败时抛出
+      */
+     private RTCSessionDescriptionInit createOffer() throws Exception {
          SessionDescription localSessionDescription = createLocalSessionDescription();
+         // 保留与发出文本对应的本地媒体行和格式。
          setLocalDescription(localSessionDescription);
          return new RTCSessionDescriptionInit(RTCSdpType.OFFER, sessionDescriptionToWebrtcStr(this.localSessionDescription));
      }
@@ -990,7 +979,6 @@
 
                  mediaSb.append("\r\n");
 
-//                mediaSb.append(String.format("a=rtpmap:%d %s/%d", rtpPayload.getPayloadType(), rtpPayload.getEncodingName(), rtpPayload.getClockRate())).append("\r\n");
                  if (rtpPayload.getRtcpFeedbacks() != null) {
                      for (RtcpFeedback rtcpFeedback : rtpPayload.getRtcpFeedbacks()) {
                          mediaSb.append("a=rtcp-fb:").append(rtpPayload.getPayloadType());

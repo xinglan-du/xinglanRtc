@@ -17,7 +17,6 @@ import cn.duxinglan.sdp.entity.type.CodecType;
 import lombok.Data;
 import lombok.ToString;
 
-import java.util.Objects;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -39,21 +38,6 @@ public class RtpPayload {
      * 值域为动态负载（96-127）或静态负载范围（0-95）（例如 PCMU 的静态负载值为 0）。
      */
     private int payloadType;
-
-
-    /**
-     * 描述 RTP 负载的媒体类型。
-     * <p>
-     * mediaType 表示此 RTP 负载所属的媒体类型，包括音频 (AUDIO) 和视频 (VIDEO)。
-     * 该值用于区分和标识 RTP 会话中不同的媒体流类型。
-     * <p>
-     * 应用场景包括：
-     * 1. 在 SDP 协议中声明流的媒体类型，以满足媒体协商需求。
-     * 2. 在多路复用场景下，用于解码器或其他组件正确处理媒体数据。
-     * <p>
-     * mediaType 的值来自于枚举类型 {@link MediaType}，确保了媒体类型的定义明确且规范。
-     */
-    private MediaType mediaType;
 
     /**
      * 表示 RTP 负载的编码名称。
@@ -103,19 +87,6 @@ public class RtpPayload {
             rtcpFeedbacks = new LinkedHashSet<>();
         }
         rtcpFeedbacks.add(rtcpFeedback);
-    }
-
-    /**
-     * 比较影响 RTP 解码与转发的格式，不把 RTCP 反馈能力当成新媒体流。
-     * @param other 待比较的载荷，允许为空
-     * @return PT、编码、时钟、声道及格式参数一致时为 true
-     */
-    public boolean hasSameFormat(RtpPayload other) {
-        return other != null && payloadType == other.payloadType
-                && encodingName.equalsIgnoreCase(other.encodingName)
-                && clockRate == other.clockRate
-                && Objects.equals(channels, other.channels)
-                && Objects.equals(fmtp, other.fmtp);
     }
 
     /**

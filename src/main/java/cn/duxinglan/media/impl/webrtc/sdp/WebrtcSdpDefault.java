@@ -13,6 +13,10 @@
   */
 package cn.duxinglan.media.impl.webrtc.sdp;
 
+import cn.duxinglan.media.impl.webrtc.sdp.payload.VideoPayload;
+import cn.duxinglan.media.impl.protocol.rtp.payload.AV1Parameters;
+import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters;
+import cn.duxinglan.media.impl.protocol.rtp.payload.VP8Parameters;
 import cn.duxinglan.media.impl.protocol.rtp.payload.CodecHandlerRegistry;
 import cn.duxinglan.media.impl.protocol.rtp.payload.OpusParameters;
 import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.PacketizationMode;
@@ -20,10 +24,6 @@ import cn.duxinglan.media.impl.protocol.rtp.payload.H264Parameters.Profile;
 import cn.duxinglan.media.impl.protocol.rtp.payload.VP9Parameters;
 import cn.duxinglan.sdp.entity.type.CodecType;
 import cn.duxinglan.media.impl.webrtc.MediaLineInfo;
-import cn.duxinglan.media.impl.webrtc.sdp.payload.AV1Payload;
-import cn.duxinglan.media.impl.webrtc.sdp.payload.H264Payload;
-import cn.duxinglan.media.impl.webrtc.sdp.payload.VP8Payload;
-import cn.duxinglan.media.impl.webrtc.sdp.payload.VP9Payload;
 import cn.duxinglan.sdp.entity.media.*;
 import cn.duxinglan.media.impl.protocol.rtp.payload.RedParameters;
 import cn.duxinglan.sdp.entity.rtp.RtcpFeedback;
@@ -36,6 +36,7 @@ import org.apache.commons.lang3.StringUtils;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -155,24 +156,42 @@ public class WebrtcSdpDefault {
      */
     public static void defaultVideoRtpPayload(List<RtpPayload> videoRtpPayloads) {
         // 主载荷与 RTX 按默认优先级成组追加。
-        AV1Payload.addAV1(videoRtpPayloads, 45, 46);
+        VideoPayload.addPair(videoRtpPayloads, CodecType.AV1, 45, 46, AV1Parameters.DEFAULT);
 
         // 同组的第二个 PT 用于重传，apt 从主载荷取得。
-        VP9Payload.addVP9(videoRtpPayloads, 98, 99, VP9Parameters.Profile.PROFILE_0);
-        VP9Payload.addVP9(videoRtpPayloads, 100, 101, VP9Parameters.Profile.PROFILE_2);
+        VideoPayload.addPair(videoRtpPayloads, CodecType.VP9, 98, 99,
+                new VP9Parameters(VP9Parameters.Profile.PROFILE_0, true));
+        VideoPayload.addPair(videoRtpPayloads, CodecType.VP9, 100, 101,
+                new VP9Parameters(VP9Parameters.Profile.PROFILE_2, true));
 
-        VP8Payload.addVP8(videoRtpPayloads, 96, 97);
+        VideoPayload.addPair(videoRtpPayloads, CodecType.VP8, 96, 97, new VP8Parameters(null, null));
 
         // 保留既有优先级，RTX 编号不要求与主 PT 连续。
-        H264Payload.addH264(videoRtpPayloads, 103, 104, Profile.BASELINE, PacketizationMode.NON_INTERLEAVED);
-        H264Payload.addH264(videoRtpPayloads, 107, 108, Profile.BASELINE, PacketizationMode.SINGLE_NAL);
-        H264Payload.addH264(videoRtpPayloads, 109, 114, Profile.CONSTRAINED_BASELINE, PacketizationMode.NON_INTERLEAVED);
-        H264Payload.addH264(videoRtpPayloads, 115, 116, Profile.CONSTRAINED_BASELINE, PacketizationMode.SINGLE_NAL);
-        H264Payload.addH264(videoRtpPayloads, 117, 118, Profile.MAIN, PacketizationMode.NON_INTERLEAVED);
-        H264Payload.addH264(videoRtpPayloads, 39, 40, Profile.MAIN, PacketizationMode.SINGLE_NAL);
-        H264Payload.addH264(videoRtpPayloads, 119, 120, Profile.HIGH, PacketizationMode.NON_INTERLEAVED);
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 103, 104,
+                h264Parameters(Profile.BASELINE, PacketizationMode.NON_INTERLEAVED));
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 107, 108,
+                h264Parameters(Profile.BASELINE, PacketizationMode.SINGLE_NAL));
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 109, 114,
+                h264Parameters(Profile.CONSTRAINED_BASELINE, PacketizationMode.NON_INTERLEAVED));
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 115, 116,
+                h264Parameters(Profile.CONSTRAINED_BASELINE, PacketizationMode.SINGLE_NAL));
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 117, 118,
+                h264Parameters(Profile.MAIN, PacketizationMode.NON_INTERLEAVED));
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 39, 40,
+                h264Parameters(Profile.MAIN, PacketizationMode.SINGLE_NAL));
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 119, 120,
+                h264Parameters(Profile.HIGH, PacketizationMode.NON_INTERLEAVED));
     }
 
+    /**
+     * 为默认 H.264 格式统一设置级别及非对称协商能力。
+     * @param profile 编码规格
+     * @param mode 分包模式
+     * @return 默认支持级别 3.1 的 H.264 参数
+     */
+    private static H264Parameters h264Parameters(Profile profile, PacketizationMode mode) {
+        return new H264Parameters(profile, H264Parameters.Level.LEVEL_3_1, mode, true, Map.of());
+    }
 
     public static void defaultAudioRtpPayload(List<RtpPayload> audioRtpPayloads) {
         RtpPayload opusRtpPayload = defaultOpus();

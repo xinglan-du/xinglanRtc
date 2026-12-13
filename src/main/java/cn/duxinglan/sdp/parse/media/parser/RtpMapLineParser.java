@@ -14,12 +14,12 @@
 package cn.duxinglan.sdp.parse.media.parser;
 
 import cn.duxinglan.sdp.entity.MediaDescription;
-import cn.duxinglan.sdp.entity.rtp.MediaType;
 import cn.duxinglan.sdp.entity.rtp.RtpPayload;
 import cn.duxinglan.sdp.entity.type.MediaInfoType;
 import cn.duxinglan.sdp.parse.media.MediaLineParser;
 import lombok.extern.slf4j.Slf4j;
 
+/** 解析媒体行的 rtpmap 属性，媒体类型由所属媒体行提供。 */
 @Slf4j
 public class RtpMapLineParser extends MediaLineParser {
 
@@ -31,18 +31,24 @@ public class RtpMapLineParser extends MediaLineParser {
         return new String[]{KEY};
     }
 
+    /**
+     * 按 RFC 8866 第 6.6 节解析编码名称、时钟频率和可选声道数。
+     * @param mediaDescription 所属媒体行
+     * @param key 属性名
+     * @param value rtpmap 属性值
+     * @return 支持该媒体类型并登记载荷时返回 true
+     * @throws NumberFormatException 数字字段格式非法时抛出
+     * @throws ArrayIndexOutOfBoundsException 缺少必需的编码或时钟字段时抛出
+     */
     @Override
     protected boolean parse(MediaDescription mediaDescription, String key, String value) {
+        // 仅为音视频媒体行登记 RTP 格式，避免重复存储媒体类型。
         MediaInfoType type = mediaDescription.getInfo().type();
-        RtpPayload rtpPayload = new RtpPayload();
-        if (mediaDescription.getInfo().type() == MediaInfoType.VIDEO) {
-            rtpPayload.setMediaType(MediaType.VIDEO);
-        } else if (type == MediaInfoType.AUDIO) {
-            rtpPayload.setMediaType(MediaType.AUDIO);
-        } else {
+        if (type != MediaInfoType.VIDEO && type != MediaInfoType.AUDIO) {
             log.warn("不支持的媒体类型{}", type);
             return false;
         }
+        RtpPayload rtpPayload = new RtpPayload();
         String[] s = value.split(" ");
         rtpPayload.setPayloadType(Integer.parseInt(s[0]));
         String[] split = s[1].split("/");

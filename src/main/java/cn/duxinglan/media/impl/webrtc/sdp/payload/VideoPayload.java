@@ -15,6 +15,7 @@
 
 
  import cn.duxinglan.media.impl.protocol.rtp.payload.CodecHandlerRegistry;
+ import cn.duxinglan.media.impl.protocol.rtp.payload.CodecParameters;
  import cn.duxinglan.media.impl.protocol.rtp.payload.RtxParameters;
  import cn.duxinglan.sdp.entity.rtp.*;
  import cn.duxinglan.sdp.entity.type.CodecType;
@@ -23,7 +24,7 @@
  import java.util.List;
 
  /** 统一构造视频主载荷、反馈能力及 RTX 关联。 */
- final class VideoPayload {
+ public final class VideoPayload {
 
      /** 视频主载荷和重传载荷共用的 RTP 时钟频率，单位 Hz。 */
      private static final int CLOCK_RATE = 90000;
@@ -38,10 +39,13 @@
       * @param codecType 主编码类型
       * @param payloadType 主媒体 PT
       * @param rtxPayloadType 重传 PT
-      * @param fmtp 主载荷的格式属性，允许缺省
+      * @param parameters 主编码的类型化参数
+      * @throws IllegalArgumentException 编码尚未注册或参数类型不匹配时抛出
       */
-     static void addPair(List<RtpPayload> payloads, CodecType codecType, int payloadType,
-                         int rtxPayloadType, @Nullable FmtpAttributes fmtp) {
+     public static void addPair(List<RtpPayload> payloads, CodecType codecType, int payloadType,
+                         int rtxPayloadType, CodecParameters parameters) {
+         // 统一由对应编码处理器生成 SDP 格式属性。
+         FmtpAttributes fmtp = CodecHandlerRegistry.toFmtpAttributes(codecType, parameters);
          // RFC 4588 第 8.1 节要求 apt 指向同一媒体行的主载荷 PT。
          RtpPayload primary = primary(codecType, payloadType, fmtp);
          payloads.add(primary);
@@ -55,7 +59,7 @@
       * @param fmtp 独立的格式属性，允许缺省
       * @return 主媒体载荷
       */
-     static RtpPayload primary(CodecType codecType, int payloadType, @Nullable FmtpAttributes fmtp) {
+     private static RtpPayload primary(CodecType codecType, int payloadType, @Nullable FmtpAttributes fmtp) {
          RtpPayload payload = new RtpPayload();
          payload.setPayloadType(payloadType);
          payload.setEncodingName(codecType.getEncodingName());
@@ -74,7 +78,7 @@
       * @param associatedPayloadType 主媒体 PT
       * @return 包含 apt 关联的 RTX 载荷
       */
-     static RtpPayload rtx(int rtxPayloadType, int associatedPayloadType) {
+     private static RtpPayload rtx(int rtxPayloadType, int associatedPayloadType) {
          RtpPayload payload = new RtpPayload();
          payload.setPayloadType(rtxPayloadType);
          payload.setEncodingName(CodecType.RTX.getEncodingName());
