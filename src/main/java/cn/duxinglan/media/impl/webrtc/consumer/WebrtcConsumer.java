@@ -453,6 +453,10 @@
 
          //SDES
          SdesRtcpPacket sdesRtcpPacket = generatedSdes();
+         if (sdesRtcpPacket == null) {
+             // 只跳过当前轨道，避免无效 CNAME 中断其他订阅的报告。
+             return null;
+         }
 
 
          return new RtcpPacket[]{senderReportRtcpPacket, sdesRtcpPacket};
@@ -463,21 +467,34 @@
      }
 
 
-     public SdesRtcpPacket generatedSdes() {
+     /**
+      * 为当前下行主 SSRC 生成一个 CNAME 描述块。
+      * @return 已计算报文长度的 SDES，源端缺少有效 CNAME 时为空
+      */
+     public @Nullable SdesRtcpPacket generatedSdes() {
          Long mainSsrc = getMainSsrc();
          SSRC ssrc = getInfo().getSsrcMap().get(mainSsrc);
          String cname = ssrc.getCname();
+         // RFC 3550 第 6.5 节：CNAME 长度以无符号 8 位字节数表示。
+         if (cname == null || cname.isEmpty()) {
+             log.debug("跳过缺少 CNAME 的发送报告，ssrc={}", mainSsrc);
+             return null;
+         }
+         CnameSdesItem cnameItem = new CnameSdesItem(cname);
+         if (cnameItem.getLength() > 0xFF) {
+             log.debug("跳过 CNAME 超长的发送报告，ssrc={}, bytes={}", mainSsrc, cnameItem.getLength());
+             return null;
+         }
          SdesRtcpPacket sdesRtcpPacket = new SdesRtcpPacket();
          sdesRtcpPacket.setVersion((byte) 2);
          sdesRtcpPacket.setPadding((byte) 0);
          sdesRtcpPacket.setSc((byte) 1);
          sdesRtcpPacket.setPayloadType(RtcpPayloadType.SDES.value);
-         //TODO 这里要注意 需要动态计算
-         sdesRtcpPacket.setLength((28 / 4) - 1);
          SdesChunk chunk = new SdesChunk(mainSsrc);
-         CnameSdesItem cnameItem = new CnameSdesItem(cname);
          chunk.addItem(cnameItem);
          sdesRtcpPacket.addChunk(chunk);
+         // 在 SRTCP 分配缓冲区前确定长度，公共头不计入 length。
+         sdesRtcpPacket.setLength(sdesRtcpPacket.calculateLength());
          return sdesRtcpPacket;
      }
  }

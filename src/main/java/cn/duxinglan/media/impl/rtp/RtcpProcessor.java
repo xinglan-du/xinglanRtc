@@ -22,6 +22,7 @@
  import java.nio.charset.StandardCharsets;
  import java.util.List;
 
+ /** 解析入站 RTCP 并将出站报告与反馈编码为复合报文。 */
  @Slf4j
  public class RtcpProcessor {
 
@@ -96,34 +97,47 @@
      }
 
 
+     /**
+      * 追加 SDES 报文，按实际写入长度回填公共头。
+      * @param sdesRtcpPacket 包含 CNAME 的源描述
+      * @param byteBuf 调用方持有的输出缓冲区，仅推进写索引，不接管引用
+      * @throws IllegalArgumentException CNAME 超过 255 字节或描述块数量超出 5 位时抛出
+      */
      private void parseSdes(SdesRtcpPacket sdesRtcpPacket, ByteBuf byteBuf) {
-         byte one = (byte) ((sdesRtcpPacket.getVersion() & 0x03) << 6 | (sdesRtcpPacket.getPadding() & 0x01) << 5 | (sdesRtcpPacket.getSc() & 0x1F));
-         byteBuf.writeByte(one);
+         int count = sdesRtcpPacket.getChunks().size();
+         if (count > 0x1F) {
+             log.warn("SDES 描述块数量超过 5 位范围，count={}", count);
+             throw new IllegalArgumentException("SDES 描述块过多");
+         }
+         // RFC 3550 第 6.5 节：SC 占低 5 位，块内对齐不设置报文级 Padding 位。
+         int start = byteBuf.writerIndex();
+         byteBuf.writeByte((sdesRtcpPacket.getVersion() & 0x03) << 6 | count);
          byteBuf.writeByte(sdesRtcpPacket.getPayloadType());
-         byteBuf.writeShort(sdesRtcpPacket.getLength());
-         for (SdesChunk sdesChunk : sdesRtcpPacket.getChunks()) {
+         byteBuf.writeShort(0);
+         for (SdesChunk chunk : sdesRtcpPacket.getChunks()) {
              int chunkStart = byteBuf.writerIndex();
-             byteBuf.writeInt((int) (sdesChunk.getSsrc() & 0xFFFFFFFFL));
-             for (SdesItem item : sdesChunk.getItems()) {
-                 byteBuf.writeByte(item.getType().value);
-
-                 if (item instanceof CnameSdesItem cnameSdesItem) {
-                     int length = cnameSdesItem.getLength();
-                     byteBuf.writeByte(length);
-                     byte[] bytes = cnameSdesItem.getCname().getBytes(StandardCharsets.UTF_8);
+             byteBuf.writeInt((int) (chunk.getSsrc() & 0xFFFFFFFFL));
+             for (SdesItem item : chunk.getItems()) {
+                 if (item instanceof CnameSdesItem cname) {
+                     // 字段长度按 UTF-8 实际字节数计算。
+                     byte[] bytes = cname.getCname().getBytes(StandardCharsets.UTF_8);
+                     if (bytes.length > 0xFF) {
+                         log.warn("SDES CNAME 超长，ssrc={}, bytes={}", chunk.getSsrc(), bytes.length);
+                         throw new IllegalArgumentException("CNAME 超过 255 字节");
+                     }
+                     byteBuf.writeByte(item.getType().value);
+                     byteBuf.writeByte(bytes.length);
                      byteBuf.writeBytes(bytes);
-
-                 } else if (item.getType() == SdesItemType.END) {
-
                  }
              }
+             // 即使内容已经对齐也必须写 END，然后补齐到下一个 32 位边界。
+             byteBuf.writeByte(SdesItemType.END.value);
              int used = byteBuf.writerIndex() - chunkStart;
-             int pad = (4 - (used % 4)) % 4;
-             byteBuf.writeZero(pad);
+             byteBuf.writeZero((Integer.BYTES - used % Integer.BYTES) % Integer.BYTES);
          }
-
+         // 复合 RTCP 中仅计算当前子包，扣除公共头的第一个字。
+         byteBuf.setShort(start + 2, (byteBuf.writerIndex() - start) / Integer.BYTES - 1);
      }
-
 
      private void parseSenderReport(SenderReportRtcpPacket senderReportRtcpPacket, ByteBuf byteBuf) {
          byte one = (byte) ((senderReportRtcpPacket.getVersion() & 0x03) << 6 | (senderReportRtcpPacket.getPadding() & 0x01) << 5 | (senderReportRtcpPacket.getRc() & 0x1F));
