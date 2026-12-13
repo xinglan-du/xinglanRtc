@@ -181,6 +181,12 @@ public class WebrtcSdpDefault {
                 h264Parameters(Profile.MAIN, PacketizationMode.SINGLE_NAL));
         VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 119, 120,
                 h264Parameters(Profile.HIGH, PacketizationMode.NON_INTERLEAVED));
+
+        // 在原有格式之后追加 f4001f，两种分包模式分别绑定独立的 RTX。
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 41, 42,
+                h264Parameters(Profile.HIGH_444_PREDICTIVE, PacketizationMode.NON_INTERLEAVED));
+        VideoPayload.addPair(videoRtpPayloads, CodecType.H264, 43, 44,
+                h264Parameters(Profile.HIGH_444_PREDICTIVE, PacketizationMode.SINGLE_NAL));
     }
 
     /**

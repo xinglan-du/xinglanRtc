@@ -103,6 +103,10 @@ public final class H264CodecHandler implements CodecHandler<H264Parameters> {
         if (idc == 0x64 && (flags == 0 || flags == 0x0c)) {
             return flags == 0 ? Profile.HIGH : Profile.CONSTRAINED_HIGH;
         }
+        // 只接受 High 4:4:4 Predictive 的 f400 组合，级别由 parseLevel 单独校验。
+        if (((idc << 8) | flags) == Profile.HIGH_444_PREDICTIVE.code) {
+            return Profile.HIGH_444_PREDICTIVE;
+        }
         throw invalid(PROFILE);
     }
 

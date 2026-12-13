@@ -79,7 +79,9 @@ public record H264Parameters(Profile profile, Level level, PacketizationMode pac
         /** 高配置。 */
         HIGH(0x6400),
         /** 受限高配置。 */
-        CONSTRAINED_HIGH(0x640c);
+        CONSTRAINED_HIGH(0x640c),
+        /** 高 4:4:4 预测配置（High 4:4:4 Predictive）。 */
+        HIGH_444_PREDICTIVE(0xf400);
 
         /** profile-level-id 的高 16 位，无符号。 */
         final int code;
