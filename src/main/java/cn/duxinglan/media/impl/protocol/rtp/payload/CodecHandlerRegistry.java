@@ -82,6 +82,18 @@ public final class CodecHandlerRegistry {
      */
     private static <P extends CodecParameters> @Nullable FmtpAttributes serialize(
             CodecHandler<P> handler, CodecParameters parameters) {
+        return handler.toFmtpAttributes(requireParameters(handler, parameters));
+    }
+
+    /**
+     * 统一校验序列化和匹配入口的参数类型。
+     * @param <P> 处理器接受的编码参数类型
+     * @param handler 已注册的编码处理器
+     * @param parameters 待校验的参数
+     * @return 类型安全的编码参数
+     * @throws IllegalArgumentException 参数类型与处理器不匹配时抛出
+     */
+    static <P extends CodecParameters> P requireParameters(CodecHandler<P> handler, CodecParameters parameters) {
         // 使用同一类型令牌校验和转换，避免对通配符处理器做未经检查的强制转换。
         Class<P> parameterType = handler.parameterType();
         if (!parameterType.isInstance(parameters)) {
@@ -90,6 +102,6 @@ public final class CodecHandlerRegistry {
                     parameters == null ? null : parameters.getClass().getName());
             throw new IllegalArgumentException("编码参数类型不匹配，期望 " + parameterType.getName());
         }
-        return handler.toFmtpAttributes(parameterType.cast(parameters));
+        return parameterType.cast(parameters);
     }
 }
