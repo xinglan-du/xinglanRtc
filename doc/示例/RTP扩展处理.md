@@ -5,6 +5,7 @@ WebRTC 扩展处理位于 `src/main/java/cn/duxinglan/media/impl/webrtc/extensio
 | 组件 | 职责 |
 | --- | --- |
 | `SdpExtensionHandler` | 生成 Offer 和 Answer 映射，识别远端参数并判断应答兼容性 |
+| `VideoOrientationExtensionHandler` | 仅用于视频，校验 CVO 单字节长度并按下行编号原样转发 |
 | `AudioLevelExtensionHandler` | 按 URI 协商，校验长度并按下行编号原样转发单字节数据 |
 | `InboundRtpHeaderExtensionHandler` | 处理同一包内同类型的全部入站元素，校验并转换为类型化数据 |
 | `InboundRtpHeaderExtensionResult` | 明确区分整包拒绝与允许接收但没有有效扩展 |
@@ -41,6 +42,19 @@ MID 由订阅端媒体行独立生成，即使源包没有扩展也能发送；�
 2. 实现 `SdpExtensionHandler` 和所需的 RTP 入站、出站接口。无参数扩展可以沿用默认协商逻辑。
 3. 在 `RtpHeaderExtensionRegistry.createStandard()` 按方向注册处理器。需要主动提供的扩展加入 `OFFER_FORMATS`，保留既有编号。
 4. 共享处理器保持无会话状态。每个端点只使用本轮协商确认的映射。
+
+## 视频方向
+
+视频默认 Offer 使用 `a=extmap:4 urn:3gpp:video-orientation`。上下行按各自协商结果确定编号。CVO 单字节中的 C、F、R1/R0 分别表示摄像头朝向、翻转和旋转。服务端不变换画面，因此保留整个字节。长度非法时仅丢弃该元素。源包未携带 CVO 或订阅端未协商接收时，不生成该扩展。
+
+### CVO 联调记录（2026-12-19）
+
+同机两个无头 Chrome 159 页面使用 Demo 模拟视频。仅在发布页运行时将浏览器生成的 Offer 中 CVO 编号从 4 改为 14，订阅页保留默认编号。两端视频 MID 均为 `2`，上下行各自的 Offer 和 Answer 分别确认 ID 14 和 ID 4。
+
+- 首次发布时，抓包对照同一 RTP 时间戳下的上下行报文。CVO 单字节头扩展元素从 `E0 00` 变为 `40 00`，首字节高四位从 14 改为 4，方向数据保持 `00`。另一个未携带 CVO 的上行包对应的下行包也未携带 CVO。订阅端累计解码 171 帧，丢包为 0。
+- 停止发布后，订阅端统计中对应的入站视频流消失。恢复后复用 MID `2`，上下行 SDP 仍分别确认 ID 14 和 ID 4，下行再次抓到 `40 00`。订阅端新流累计解码 127 帧，丢包为 0。两端连接状态均为 `connected`，协商状态均为 `stable`。
+
+模拟视频只观察到方向值 `00`，未验证非零方向值及手机横竖屏切换。
 
 ## 音频电平
 

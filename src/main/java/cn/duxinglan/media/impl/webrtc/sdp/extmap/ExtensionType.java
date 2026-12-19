@@ -24,6 +24,9 @@
      /** RFC 6464 音频电平扩展。 */
      AUDIO_LEVEL(MediaInfoType.AUDIO, "urn:ietf:params:rtp-hdrext:ssrc-audio-level"),
 
+     /** 3GPP TS 26.114 视频方向扩展（CVO）。 */
+     VIDEO_ORIENTATION(MediaInfoType.VIDEO, "urn:3gpp:video-orientation"),
+
      /** BUNDLE 内用于关联 SDP 媒体行的 MID，适用于音频和视频。 */
      MID(null, "urn:ietf:params:rtp-hdrext:sdes:mid"),
 

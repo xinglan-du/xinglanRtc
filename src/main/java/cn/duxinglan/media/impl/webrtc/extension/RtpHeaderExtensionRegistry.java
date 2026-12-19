@@ -47,7 +47,8 @@ public class RtpHeaderExtensionRegistry {
     private static final List<Extension> OFFER_FORMATS = List.of(
             new Extension(1, ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION, MediaInfoType.VIDEO),
             new Extension(2, ExtensionType.MID, null),
-            new Extension(3, ExtensionType.AUDIO_LEVEL, MediaInfoType.AUDIO));
+            new Extension(3, ExtensionType.AUDIO_LEVEL, MediaInfoType.AUDIO),
+            new Extension(4, ExtensionType.VIDEO_ORIENTATION, MediaInfoType.VIDEO));
 
     /** 标准扩展处理注册表，仅包含服务端已经实现的处理器。 */
     private static final RtpHeaderExtensionRegistry STANDARD = createStandard();
@@ -111,18 +112,19 @@ public class RtpHeaderExtensionRegistry {
         return STANDARD;
     }
 
-    /** @return 入站和出站均按 MID、toffset、音频电平顺序注册的标准注册表 */
+    /** @return 支持 MID、toffset、音频电平和视频方向的标准注册表 */
     private static RtpHeaderExtensionRegistry createStandard() {
         MidRtpHeaderExtensionHandler midRtpHeaderExtensionHandler = new MidRtpHeaderExtensionHandler();
         TransmissionTimeOffsetExtensionHandler transmissionTimeOffsetExtensionHandler = new TransmissionTimeOffsetExtensionHandler();
         AudioLevelExtensionHandler audioLevelExtensionHandler = new AudioLevelExtensionHandler();
+        VideoOrientationExtensionHandler videoOrientationExtensionHandler = new VideoOrientationExtensionHandler();
         // RTP 优先处理 MID，SDP 处理器只声明能力，编号由本地配置决定。
         return new RtpHeaderExtensionRegistry(List.of(midRtpHeaderExtensionHandler, transmissionTimeOffsetExtensionHandler,
-                        audioLevelExtensionHandler),
+                        audioLevelExtensionHandler, videoOrientationExtensionHandler),
                 List.of(midRtpHeaderExtensionHandler, transmissionTimeOffsetExtensionHandler,
-                        audioLevelExtensionHandler),
+                        audioLevelExtensionHandler, videoOrientationExtensionHandler),
                 List.of(transmissionTimeOffsetExtensionHandler, midRtpHeaderExtensionHandler,
-                        audioLevelExtensionHandler));
+                        audioLevelExtensionHandler, videoOrientationExtensionHandler));
     }
 
     /** @return 所有媒体行共用的只读默认扩展表 */
