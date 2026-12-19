@@ -247,7 +247,7 @@ public class MediaLineInfo {
         /** @return 协商 ID 或 MID 长度是否需要 two-byte 格式 */
         @Override
         public boolean requiresTwoByteExtensions() {
-            // MID 按 UTF-8 字节数编码；toffset 固定为三个字节，其余扩展尚未启用。
+            // MID 按 UTF-8 字节数编码；toffset 固定为三个字节，音频电平固定为一个字节。
             return acceptedSendExtensions.getExtensionMap().keySet().stream().anyMatch(id -> id > 14)
                     || (acceptedSendExtensions.typeToId(ExtensionType.MID).isPresent()
                     && mid.getBytes(StandardCharsets.UTF_8).length > 16);

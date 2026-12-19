@@ -24,7 +24,7 @@ import java.util.List;
 
 /** 校验入站 MID 的媒体行归属，并为下行重新生成订阅端 MID；实例无会话状态。 */
 @Slf4j
-public class MidRtpHeaderExtensionHandler implements InboundRtpHeaderExtensionHandler, OutboundRtpHeaderExtensionHandler {
+public class MidRtpHeaderExtensionHandler implements SdpExtensionHandler, InboundRtpHeaderExtensionHandler, OutboundRtpHeaderExtensionHandler {
 
     /** @return BUNDLE 媒体行标识类型 */
     @Override

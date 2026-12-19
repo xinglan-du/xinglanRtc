@@ -4,16 +4,24 @@ WebRTC 扩展处理位于 `src/main/java/cn/duxinglan/media/impl/webrtc/extensio
 
 | 组件 | 职责 |
 | --- | --- |
+| `SdpExtensionHandler` | 生成 Offer 和 Answer 映射，识别远端参数并判断应答兼容性 |
+| `AudioLevelExtensionHandler` | 按 URI 协商，校验长度并按下行编号原样转发单字节数据 |
 | `InboundRtpHeaderExtensionHandler` | 处理同一包内同类型的全部入站元素，校验并转换为类型化数据 |
 | `InboundRtpHeaderExtensionResult` | 明确区分整包拒绝与允许接收但没有有效扩展 |
 | `OutboundRtpHeaderExtensionHandler` | 按订阅端 ID 和媒体行 MID 生成出站元素 |
-| `RtpHeaderExtensionRegistry` | 按类型分方向注册、分组、查询当前协商映射及分派调用 |
+| `RtpHeaderExtensionRegistry` | 按扩展类型分方向注册、分组、查询当前协商映射及分派调用 |
 | `MidRtpHeaderExtensionHandler` | 入站校验 MID 归属与重复元素；出站生成订阅端 MID |
 | `TransmissionTimeOffsetExtensionHandler` | 校验 toffset 为三字节，再按下行 ID 转发 |
 
+## SDP 协商
+
+`ExtensionType` 定义 URI 和适用的媒体类型。注册表按类型分别索引 SDP、RTP 入站和 RTP 出站处理器。每种类型在每个方向只注册一次。默认 Offer 编号由 `OFFER_FORMATS` 单独配置。
+
+`WebrtcProcessor` 负责媒体行、方向和编号校验。`SdpExtensionHandler` 通过 `accepts` 判断是否支持远端声明，使用 `createExtMap` 和 `createAnswer` 生成本地映射。音频电平只按 URI 识别，忽略附加参数。各会话独立维护编号与类型的映射。
+
 ## 入站
 
-`WebrtcProducer.onRtpPacket` 在更新统计及处理 RTX 前，将解码后的扩展列表交给注册表。注册表根据当前上行协商把 ID 转成类型，只分派已协商且已经注册的扩展。
+`WebrtcProducer.onRtpPacket` 在更新统计及处理 RTX 前，将解码后的扩展列表交给注册表。注册表根据当前上行协商把 ID 转成扩展类型，只分派已协商且已经注册的扩展。
 
 MID 与 SDP/SSRC 归属冲突、或同一包重复携带 MID 时，处理器拒绝整包。MID 缺失时仍按已知 SSRC 接收。toffset 长度错误只丢弃该元素，不影响媒体包和其他扩展。
 
@@ -29,11 +37,23 @@ MID 由订阅端媒体行独立生成，即使源包没有扩展也能发送；�
 
 ## 新增扩展
 
-1. 在 `ExtensionType` 中定义稳定 URI，并按需要补齐 SDP 支持和默认 Offer 配置。
-2. 新增具体处理类，实现入站、出站接口之一或两者。入站负责长度、字段和身份校验，出站负责该方向的数据生成、映射或重算。接口没有默认空实现。
-3. 在 `RtpHeaderExtensionRegistry.createStandard()` 的对应方向列表中注册。每个方向同一类型只能注册一次，重复注册在初始化时记录错误并抛出异常。两个注册列表分别决定入站校验顺序和出站元素顺序，调整列表中的位置即可改变顺序；默认均为 MID 在前、toffset 在后。顺序不依赖枚举声明或源包元素排列；同类型内保留源元素顺序。
-4. 无需向 Producer 或 Consumer 增加具体扩展类型的条件分支。标准处理器共享且无会话状态；未来若需序号、发送记录等可变状态，应从所属媒体执行器管理的上下文取得，不能直接存进共享处理器。
+1. 在 `ExtensionType` 定义 URI 和媒体类型。
+2. 实现 `SdpExtensionHandler` 和所需的 RTP 入站、出站接口。无参数扩展可以沿用默认协商逻辑。
+3. 在 `RtpHeaderExtensionRegistry.createStandard()` 按方向注册处理器。需要主动提供的扩展加入 `OFFER_FORMATS`，保留既有编号。
+4. 共享处理器保持无会话状态。每个端点只使用本轮协商确认的映射。
 
-## 本轮验证
+## 音频电平
 
-使用 IntelliJ IDEA 内置 Maven 执行 `-q test`，编译及已有 10 项测试通过；`git diff --check` 通过。未新增或修改测试代码。本轮未做浏览器端到端复验，现有测试不覆盖全部新处理器的拒绝与生成组合。
+每条音频媒体行默认只提供一条 `a=extmap:3 urn:ietf:params:rtp-hdrext:ssrc-audio-level`。处理器忽略附加参数，不生成、判断或改写语音活动位。对端显式关闭语音活动位时，接收端仍可能将该位当作有效数据。
+
+上下行独立协商。源包没有已协商的电平数据时不生成扩展。数据长度不是 1 字节时丢弃该元素。订阅端未接受时不发送。转发时只更换扩展 ID，保留完整数据字节。
+
+## Chrome 159 联调记录
+
+同机两个 Chrome 页面使用 Demo 合成音频。通过 SDP、`getStats()` 和 `getSynchronizationSources()` 观察协商与转发。
+
+- 未改写信令时，默认音频电平 ID 为 3。停止、恢复后保持 connected 和 stable。接收包从 114 增至 492，采样从 109440 增至 471840，丢包为 0，电平约 0.0224。
+- 仅在页面运行时为上行 Offer 附加 `vad=off`，服务端 Answer 无附加参数，订阅端仍能读到非零电平。随后从上行 Offer 删除电平扩展，订阅端不再读到电平，音频继续接收。
+- 在运行时从下行 Answer 删除电平扩展，订阅端未读到电平，接收包从 115 增至 130，丢包为 0。
+
+IntelliJ IDEA 内置 Maven 执行 `package`，已有 10 项测试通过。未新增或修改测试代码。浏览器验证未逐字节比较 RTP 数据，也未注入长度异常的音频电平元素。

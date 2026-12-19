@@ -15,15 +15,11 @@ package cn.duxinglan.media.impl.webrtc.extension;
 
 import cn.duxinglan.media.impl.data.ExtensionData;
 import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
-import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
 
 import java.util.List;
 
 /** 为一种已协商下行扩展生成元素，不依赖源端的扩展 ID。 */
-public interface OutboundRtpHeaderExtensionHandler {
-
-    /** @return 本处理器负责的扩展类型 */
-    ExtensionType getType();
+public interface OutboundRtpHeaderExtensionHandler extends ExtensionHandler {
 
     /**
      * 生成订阅端扩展；允许在没有源元素时独立生成 MID 等本地数据。

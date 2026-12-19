@@ -14,15 +14,11 @@
 package cn.duxinglan.media.impl.webrtc.extension;
 
 import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
-import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
 
 import java.util.List;
 
 /** 处理一种已协商上行扩展，区分整包拒绝与单个扩展丢弃。 */
-public interface InboundRtpHeaderExtensionHandler {
-
-    /** @return 本处理器负责的扩展类型 */
-    ExtensionType getType();
+public interface InboundRtpHeaderExtensionHandler extends ExtensionHandler {
 
     /**
      * 校验并转换同一 RTP 包内属于本类型的全部元素。

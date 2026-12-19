@@ -21,6 +21,9 @@
  /** 服务端支持的 RTP 头扩展及其稳定 URI。 */
  public enum ExtensionType {
 
+     /** RFC 6464 音频电平扩展。 */
+     AUDIO_LEVEL(MediaInfoType.AUDIO, "urn:ietf:params:rtp-hdrext:ssrc-audio-level"),
+
      /** BUNDLE 内用于关联 SDP 媒体行的 MID，适用于音频和视频。 */
      MID(null, "urn:ietf:params:rtp-hdrext:sdes:mid"),
 

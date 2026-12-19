@@ -18,6 +18,10 @@ import cn.duxinglan.media.impl.context.OutboundMediaContext.OutboundMediaLineCon
 import cn.duxinglan.media.impl.data.ExtensionData;
 import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
 import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
+import cn.duxinglan.media.impl.webrtc.sdp.extmap.Extension;
+import cn.duxinglan.sdp.entity.media.ExtMap;
+import cn.duxinglan.sdp.entity.type.MediaDirectionType;
+import cn.duxinglan.sdp.entity.type.MediaInfoType;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.ArrayList;
@@ -26,6 +30,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 按扩展类型注册独立的入站与出站处理器，并按各自注册顺序执行。
@@ -35,8 +40,20 @@ import java.util.Map;
 @Slf4j
 public class RtpHeaderExtensionRegistry {
 
+    /** 按扩展类型索引的 SDP 处理器。 */
+    private final Map<ExtensionType, SdpExtensionHandler> sdpHandlers;
+
+    /** 本地默认扩展及稳定编号，每种类型只配置一次。 */
+    private static final List<Extension> OFFER_FORMATS = List.of(
+            new Extension(1, ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION, MediaInfoType.VIDEO),
+            new Extension(2, ExtensionType.MID, null),
+            new Extension(3, ExtensionType.AUDIO_LEVEL, MediaInfoType.AUDIO));
+
     /** 标准扩展处理注册表，仅包含服务端已经实现的处理器。 */
     private static final RtpHeaderExtensionRegistry STANDARD = createStandard();
+
+    /** 注册表支持的默认扩展，每个类型仅包含默认参数。 */
+    private final List<Extension> defaults;
 
     /** 按类型索引且保留注册顺序的入站处理器，不允许在运行期间修改。 */
     private final Map<ExtensionType, InboundRtpHeaderExtensionHandler> inboundHandlers;
@@ -52,22 +69,41 @@ public class RtpHeaderExtensionRegistry {
      */
     public RtpHeaderExtensionRegistry(List<InboundRtpHeaderExtensionHandler> inbound,
                                       List<OutboundRtpHeaderExtensionHandler> outbound) {
-        Map<ExtensionType, InboundRtpHeaderExtensionHandler> readers = new LinkedHashMap<>();
-        for (InboundRtpHeaderExtensionHandler inboundRtpHeaderExtensionHandler : inbound) {
-            if (readers.putIfAbsent(inboundRtpHeaderExtensionHandler.getType(), inboundRtpHeaderExtensionHandler) != null) {
-                log.error("入站 RTP 扩展处理器重复注册，type:{}", inboundRtpHeaderExtensionHandler.getType());
-                throw new IllegalArgumentException("入站扩展处理器重复注册");
+        this(inbound, outbound, List.of());
+    }
+
+    /**
+     * 注册各方向处理器并建立默认 Offer 表。
+     * @param inbound 入站处理器
+     * @param outbound 出站处理器
+     * @param sdp SDP 处理器，注册顺序不影响本地编号
+     * @throws IllegalArgumentException 同一方向重复注册时抛出
+     */
+    public RtpHeaderExtensionRegistry(List<InboundRtpHeaderExtensionHandler> inbound,
+                                      List<OutboundRtpHeaderExtensionHandler> outbound,
+                                      List<SdpExtensionHandler> sdp) {
+        sdpHandlers = indexHandlers(sdp);
+        inboundHandlers = indexHandlers(inbound);
+        outboundHandlers = indexHandlers(outbound);
+        defaults = OFFER_FORMATS.stream().filter(extension -> sdpHandlers.containsKey(extension.value())).toList();
+    }
+
+    /**
+     * 按类型索引处理器，保留各方向的注册顺序。
+     * @param <T> 当前方向的处理器类型
+     * @param handlers 处理器列表
+     * @return 不可变的类型索引
+     * @throws IllegalArgumentException 同一类型重复注册时抛出
+     */
+    private static <T extends ExtensionHandler> Map<ExtensionType, T> indexHandlers(List<T> handlers) {
+        Map<ExtensionType, T> index = new LinkedHashMap<>();
+        for (T handler : handlers) {
+            if (index.putIfAbsent(handler.getType(), handler) != null) {
+                log.error("扩展类型重复注册，type:{}", handler.getType());
+                throw new IllegalArgumentException("扩展类型重复注册");
             }
         }
-        Map<ExtensionType, OutboundRtpHeaderExtensionHandler> writers = new LinkedHashMap<>();
-        for (OutboundRtpHeaderExtensionHandler outboundRtpHeaderExtensionHandler : outbound) {
-            if (writers.putIfAbsent(outboundRtpHeaderExtensionHandler.getType(), outboundRtpHeaderExtensionHandler) != null) {
-                log.error("出站 RTP 扩展处理器重复注册，type:{}", outboundRtpHeaderExtensionHandler.getType());
-                throw new IllegalArgumentException("出站扩展处理器重复注册");
-            }
-        }
-        inboundHandlers = Collections.unmodifiableMap(readers);
-        outboundHandlers = Collections.unmodifiableMap(writers);
+        return Collections.unmodifiableMap(index);
     }
 
     /** @return 包含当前标准扩展实现的共享注册表 */
@@ -75,13 +111,72 @@ public class RtpHeaderExtensionRegistry {
         return STANDARD;
     }
 
-    /** @return 入站和出站均按 MID、toffset 顺序注册的标准注册表 */
+    /** @return 入站和出站均按 MID、toffset、音频电平顺序注册的标准注册表 */
     private static RtpHeaderExtensionRegistry createStandard() {
         MidRtpHeaderExtensionHandler midRtpHeaderExtensionHandler = new MidRtpHeaderExtensionHandler();
         TransmissionTimeOffsetExtensionHandler transmissionTimeOffsetExtensionHandler = new TransmissionTimeOffsetExtensionHandler();
-        // 两个列表分别控制校验和发送顺序；身份扩展优先校验，出站 MID 优先生成。
-        return new RtpHeaderExtensionRegistry(List.of(midRtpHeaderExtensionHandler, transmissionTimeOffsetExtensionHandler),
-                List.of(midRtpHeaderExtensionHandler, transmissionTimeOffsetExtensionHandler));
+        AudioLevelExtensionHandler audioLevelExtensionHandler = new AudioLevelExtensionHandler();
+        // RTP 优先处理 MID，SDP 处理器只声明能力，编号由本地配置决定。
+        return new RtpHeaderExtensionRegistry(List.of(midRtpHeaderExtensionHandler, transmissionTimeOffsetExtensionHandler,
+                        audioLevelExtensionHandler),
+                List.of(midRtpHeaderExtensionHandler, transmissionTimeOffsetExtensionHandler,
+                        audioLevelExtensionHandler),
+                List.of(transmissionTimeOffsetExtensionHandler, midRtpHeaderExtensionHandler,
+                        audioLevelExtensionHandler));
+    }
+
+    /** @return 所有媒体行共用的只读默认扩展表 */
+    public List<Extension> defaultExtensions() {
+        return defaults;
+    }
+
+    /**
+     * 按内部格式生成 Offer 映射。
+     * @param extension 本轮媒体行配置的扩展
+     * @return 带有处理器指定属性的映射
+     * @throws IllegalArgumentException 配置的格式未注册时抛出
+     */
+    public ExtMap createExtMap(Extension extension) {
+        SdpExtensionHandler handler = sdpHandlers.get(extension.value());
+        if (handler == null) {
+            log.error("未注册 SDP 扩展，format:{}", extension.value());
+            throw new IllegalArgumentException("未注册 SDP 扩展");
+        }
+        return handler.createExtMap(extension.extensionId());
+    }
+
+    /**
+     * 按 URI、媒体类型和处理器的参数规则解析远端扩展。
+     * @param extension 远端扩展声明
+     * @param mediaType 当前媒体类型
+     * @return 本地支持的扩展类型
+     */
+    public Optional<ExtensionType> resolveExtensionType(ExtMap extension, MediaInfoType mediaType) {
+        return ExtensionType.forValue(extension.value()).filter(type -> type.supportsMediaType(mediaType))
+                .filter(type -> sdpHandlers.containsKey(type) && sdpHandlers.get(type).accepts(extension));
+    }
+
+    /**
+     * 由匹配远端参数的处理器生成 Answer。
+     * @param offer 远端扩展映射
+     * @param mediaType 当前媒体类型
+     * @param direction 本地允许的扩展方向
+     * @return 当前媒体行支持的应答映射，不支持时为空
+     */
+    public Optional<ExtMap> createAnswer(ExtMap offer, MediaInfoType mediaType, MediaDirectionType direction) {
+        return resolveExtensionType(offer, mediaType).map(sdpHandlers::get)
+                .map(handler -> handler.createAnswer(offer, direction));
+    }
+
+    /**
+     * 校验同一编号的扩展 URI 以及处理器支持的参数。
+     * @param offer 本地提供的扩展
+     * @param answer 远端确认的扩展
+     * @return 是否可使用该映射
+     */
+    public boolean matches(ExtMap offer, ExtMap answer) {
+        return offer.value().equals(answer.value()) && ExtensionType.forValue(offer.value())
+                .map(sdpHandlers::get).filter(handler -> handler.accepts(answer)).isPresent();
     }
 
     /**

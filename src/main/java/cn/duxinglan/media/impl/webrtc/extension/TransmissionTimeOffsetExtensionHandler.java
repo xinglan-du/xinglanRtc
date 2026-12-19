@@ -23,7 +23,7 @@ import java.util.List;
 
 /** 校验并转发 toffset 的编码数据；不重算转发时间基准，实例无会话状态。 */
 @Slf4j
-public class TransmissionTimeOffsetExtensionHandler implements InboundRtpHeaderExtensionHandler, OutboundRtpHeaderExtensionHandler {
+public class TransmissionTimeOffsetExtensionHandler implements SdpExtensionHandler, InboundRtpHeaderExtensionHandler, OutboundRtpHeaderExtensionHandler {
 
     /** RFC 5450 有符号 24 位发送时间偏移的编码长度，单位为字节。 */
     private static final int ENCODED_LENGTH = 3;
