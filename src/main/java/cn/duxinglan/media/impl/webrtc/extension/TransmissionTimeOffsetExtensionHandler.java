@@ -18,59 +18,77 @@ import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
 import cn.duxinglan.media.impl.webrtc.sdp.extmap.ExtensionType;
 import lombok.extern.slf4j.Slf4j;
 
-import java.util.ArrayList;
+import org.jspecify.annotations.Nullable;
 import java.util.List;
 
-/** 校验并转发 toffset 的编码数据；不重算转发时间基准，实例无会话状态。 */
+/** 校验上行 toffset，按订阅端发送时刻独立生成RFC 5450 有符号 24 位 RTP 时钟偏移。 */
 @Slf4j
 public class TransmissionTimeOffsetExtensionHandler implements SdpExtensionHandler, InboundRtpHeaderExtensionHandler, OutboundRtpHeaderExtensionHandler {
 
-    /** RFC 5450 有符号 24 位发送时间偏移的编码长度，单位为字节。 */
+    /** RFC 5450 有符号 24 位 RTP 时钟偏移的编码长度，单位为字节。 */
     private static final int ENCODED_LENGTH = 3;
 
-    /** @return 发送时间偏移扩展类型 */
+    /** @return toffset 对应的协商类型 */
     @Override
     public ExtensionType getType() {
         return ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION;
     }
 
     /**
-     * 校验 RFC 5450 字段长度，非法元素不进入路由，但不拒绝媒体包。
-     * @param mid 源媒体行 MID，用于诊断非法扩展
-     * @param elements 本包的发送时间偏移元素
-     * @return 可转发扩展数据及允许媒体包继续处理的结果
+     * 校验上行时间字段，源端计时数据不参与下行封包。
+     * @param mid 发布媒体行标识
+     * @param elements 本包同类型的扩展元素
+     * @return 允许媒体包继续处理，不传递上行时间字段
      */
     @Override
     public InboundRtpHeaderExtensionResult read(String mid, List<ExtensionElement> elements) {
-        List<ExtensionData> accepted = new ArrayList<>();
+        // 该字段的所有 24 位组合都有定义，仅检查字节数，不以时间数据拒绝媒体包。
         for (ExtensionElement element : elements) {
             if (element.getData().length != ENCODED_LENGTH) {
-                log.debug("丢弃长度非法的入站 toffset，mid:{}, length:{}", mid, element.getData().length);
-                continue;
+                log.debug("忽略长度非法的上行 toffset，mid:{}, length:{}", mid, element.getData().length);
             }
-            // 复制协议元数据，不与源报文元素共享可变字节数组。
-            accepted.add(new ExtensionData(getType(), ENCODED_LENGTH, element.getData().clone()));
         }
-        return InboundRtpHeaderExtensionResult.accepted(accepted);
+        return InboundRtpHeaderExtensionResult.accepted(List.of());
     }
 
     /**
-     * 用下行 ID 编码有效偏移字段，保持既有字节转发行为。
-     * @param extensionId 订阅端确认的扩展 ID
-     * @param mid 订阅媒体行 MID，用于诊断非法扩展
-     * @param extensions 本包经上行处理的发送时间偏移数据
-     * @return 有效的下行元素，不包含长度非法的数据
+     * 缺少时钟映射时省略偏移，避免沿用上行值。
+     * @param extensionId 下行协商编号
+     * @param mid 订阅媒体行标识
+     * @param extensions 上行时间数据，不使用
+     * @return 空列表
      */
     @Override
     public List<ExtensionElement> write(int extensionId, String mid, List<ExtensionData> extensions) {
-        List<ExtensionElement> elements = new ArrayList<>();
-        for (ExtensionData extension : extensions) {
-            if (extension.data().length != ENCODED_LENGTH) {
-                log.debug("丢弃长度非法的出站 toffset，mid:{}, length:{}", mid, extension.data().length);
-                continue;
-            }
-            elements.add(new ExtensionElement(extensionId, ENCODED_LENGTH, extension.data()));
+        return List.of();
+    }
+
+    /**
+     * 按 RFC 5450 第 2 节计算实际发送时刻相对名义发送时刻的偏移。
+     * @param extensionId 下行协商编号
+     * @param mid 订阅媒体行标识
+     * @param extensions 上行时间数据，不使用
+     * @param timing 当前包及最近的源 SR 映射
+     * @return 有符号偏移元素，时钟不可用或超出表示范围时为空
+     */
+    @Override
+    public List<ExtensionElement> write(int extensionId, String mid, List<ExtensionData> extensions,
+                                        @Nullable SendTiming timing) {
+        if (timing == null || timing.report() == null || timing.clockRate() <= 0) {
+            return List.of();
         }
-        return elements;
+        // 源和服务器无需墙钟同步。以 SR 到达时刻近似源 SR 时刻，误差包含上行传输延迟。
+        long elapsedNs = System.nanoTime() - timing.report().arrivalNs();
+        long elapsedTicks = Math.round(elapsedNs * (double) timing.clockRate() / 1_000_000_000L);
+        // RTP 时间戳按 32 位回绕，取相对预计发送时钟的最短有符号差，兼容乱序包。
+        long delta = (timing.report().rtpTimestamp() + elapsedTicks - timing.timestamp()) & 0xFFFF_FFFFL;
+        long value = delta >= 0x8000_0000L ? delta - 0x1_0000_0000L : delta;
+        if (value < -0x80_0000L || value > 0x7F_FFFFL) {
+            log.debug("下行 toffset 超出有符号 24 位范围，mid:{}, offset:{}", mid, value);
+            return List.of();
+        }
+        // 只写低 24 位，按网络字节序排列。
+        byte[] data = {(byte) ((value >>> 16) & 0xFF), (byte) ((value >>> 8) & 0xFF), (byte) (value & 0xFF)};
+        return List.of(new ExtensionElement(extensionId, ENCODED_LENGTH, data));
     }
 }

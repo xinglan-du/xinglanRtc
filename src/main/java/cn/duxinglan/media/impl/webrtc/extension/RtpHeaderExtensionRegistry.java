@@ -23,6 +23,8 @@ import cn.duxinglan.sdp.entity.media.ExtMap;
 import cn.duxinglan.sdp.entity.type.MediaDirectionType;
 import cn.duxinglan.sdp.entity.type.MediaInfoType;
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
+import cn.duxinglan.media.impl.webrtc.extension.OutboundRtpHeaderExtensionHandler.SendTiming;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -48,7 +50,8 @@ public class RtpHeaderExtensionRegistry {
             new Extension(1, ExtensionType.TRANSMISSION_TIME_OFFSET_EXTENSION, MediaInfoType.VIDEO),
             new Extension(2, ExtensionType.MID, null),
             new Extension(3, ExtensionType.AUDIO_LEVEL, MediaInfoType.AUDIO),
-            new Extension(4, ExtensionType.VIDEO_ORIENTATION, MediaInfoType.VIDEO));
+            new Extension(4, ExtensionType.VIDEO_ORIENTATION, MediaInfoType.VIDEO),
+            new Extension(5, ExtensionType.ABS_SEND_TIME, null));
 
     /** 标准扩展处理注册表，仅包含服务端已经实现的处理器。 */
     private static final RtpHeaderExtensionRegistry STANDARD = createStandard();
@@ -112,19 +115,20 @@ public class RtpHeaderExtensionRegistry {
         return STANDARD;
     }
 
-    /** @return 支持 MID、toffset、音频电平和视频方向的标准注册表 */
+    /** @return 支持 MID、发送时间扩展、音频电平和视频方向的标准注册表 */
     private static RtpHeaderExtensionRegistry createStandard() {
         MidRtpHeaderExtensionHandler midRtpHeaderExtensionHandler = new MidRtpHeaderExtensionHandler();
         TransmissionTimeOffsetExtensionHandler transmissionTimeOffsetExtensionHandler = new TransmissionTimeOffsetExtensionHandler();
         AudioLevelExtensionHandler audioLevelExtensionHandler = new AudioLevelExtensionHandler();
         VideoOrientationExtensionHandler videoOrientationExtensionHandler = new VideoOrientationExtensionHandler();
+        AbsoluteSendTimeExtensionHandler absoluteSendTimeExtensionHandler = new AbsoluteSendTimeExtensionHandler();
         // RTP 优先处理 MID，SDP 处理器只声明能力，编号由本地配置决定。
         return new RtpHeaderExtensionRegistry(List.of(midRtpHeaderExtensionHandler, transmissionTimeOffsetExtensionHandler,
-                        audioLevelExtensionHandler, videoOrientationExtensionHandler),
+                        audioLevelExtensionHandler, videoOrientationExtensionHandler, absoluteSendTimeExtensionHandler),
                 List.of(midRtpHeaderExtensionHandler, transmissionTimeOffsetExtensionHandler,
-                        audioLevelExtensionHandler, videoOrientationExtensionHandler),
+                        audioLevelExtensionHandler, videoOrientationExtensionHandler, absoluteSendTimeExtensionHandler),
                 List.of(transmissionTimeOffsetExtensionHandler, midRtpHeaderExtensionHandler,
-                        audioLevelExtensionHandler, videoOrientationExtensionHandler));
+                        audioLevelExtensionHandler, videoOrientationExtensionHandler, absoluteSendTimeExtensionHandler));
     }
 
     /** @return 所有媒体行共用的只读默认扩展表 */
@@ -224,6 +228,20 @@ public class RtpHeaderExtensionRegistry {
      */
     public List<ExtensionElement> write(List<ExtensionData> extensions,
                                         OutboundMediaLineContext outboundMediaLineContext, String mid) {
+        return write(extensions, outboundMediaLineContext, mid, null);
+    }
+
+    /**
+     * 在下行封包前传递本包时钟，按订阅端协商结果生成扩展。
+     * @param extensions 源媒体扩展，可为空
+     * @param outboundMediaLineContext 订阅媒体行上下文
+     * @param mid 订阅媒体行标识
+     * @param timing 下行计时信息，缺失时省略依赖源时钟的扩展
+     * @return 已映射下行编号的扩展元素
+     */
+    public List<ExtensionElement> write(List<ExtensionData> extensions,
+                                        OutboundMediaLineContext outboundMediaLineContext, String mid,
+                                        @Nullable SendTiming timing) {
         Map<ExtensionType, List<ExtensionData>> grouped = new EnumMap<>(ExtensionType.class);
         if (extensions != null) {
             for (ExtensionData extension : extensions) {
@@ -234,7 +252,7 @@ public class RtpHeaderExtensionRegistry {
         for (Map.Entry<ExtensionType, OutboundRtpHeaderExtensionHandler> entry : outboundHandlers.entrySet()) {
             // 按出站注册顺序追加元素；只调用下行已确认的处理器，允许独立生成本地扩展。
             outboundMediaLineContext.extensionTypeToExtensionId(entry.getKey()).ifPresent(id ->
-                    elements.addAll(entry.getValue().write(id, mid, grouped.getOrDefault(entry.getKey(), List.of()))));
+                    elements.addAll(entry.getValue().write(id, mid, grouped.getOrDefault(entry.getKey(), List.of()), timing)));
         }
         return elements;
     }

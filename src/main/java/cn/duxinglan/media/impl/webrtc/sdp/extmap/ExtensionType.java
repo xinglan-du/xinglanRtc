@@ -40,7 +40,8 @@
       * 使接收方能够更准确地计算流的传输延迟。
       */
      TRANSMISSION_TIME_OFFSET_EXTENSION(MediaInfoType.VIDEO, "urn:ietf:params:rtp-hdrext:toffset"),
-     ;
+     /** 音视频共用的 WebRTC 绝对发送时间扩展。 */
+     ABS_SEND_TIME(null, "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time");
 
 
      @Getter

@@ -16,6 +16,8 @@ package cn.duxinglan.media.impl.webrtc.extension;
 import cn.duxinglan.media.impl.data.ExtensionData;
 import cn.duxinglan.media.impl.protocol.rtp.ExtensionElement;
 
+import cn.duxinglan.media.impl.webrtc.stats.SenderReportInfo.SenderClockSnapshot;
+import org.jspecify.annotations.Nullable;
 import java.util.List;
 
 /** 为一种已协商下行扩展生成元素，不依赖源端的扩展 ID。 */
@@ -29,4 +31,25 @@ public interface OutboundRtpHeaderExtensionHandler extends ExtensionHandler {
      * @return 待编码的下行元素；没有可发送数据时为空列表
      */
     List<ExtensionElement> write(int extensionId, String mid, List<ExtensionData> extensions);
+    /**
+     * 当前下行包的计时信息，仅在订阅端媒体执行器内使用。
+     * @param timestamp 无符号 32 位 RTP 时间戳
+     * @param clockRate 已协商时钟频率，单位 Hz
+     * @param report 最近收到的源 SR，尚未收到时为空
+     */
+    record SendTiming(long timestamp, int clockRate, @Nullable SenderClockSnapshot report) {
+    }
+
+    /**
+     * 按当前包时钟生成扩展，无需计时的处理器沿用普通写入路径。
+     * @param extensionId 下行扩展编号
+     * @param mid 下行媒体行标识
+     * @param extensions 本类型源数据
+     * @param timing 当前包计时信息，旧调用方可省略
+     * @return 下行元素列表
+     */
+    default List<ExtensionElement> write(int extensionId, String mid, List<ExtensionData> extensions,
+                                         @Nullable SendTiming timing) {
+        return write(extensionId, mid, extensions);
+    }
 }

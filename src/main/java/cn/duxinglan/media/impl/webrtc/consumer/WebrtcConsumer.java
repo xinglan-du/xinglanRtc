@@ -47,6 +47,7 @@
  import java.util.concurrent.ConcurrentHashMap;
  import java.util.concurrent.atomic.AtomicBoolean;
  import cn.duxinglan.media.impl.webrtc.WebrtcSession;
+ import cn.duxinglan.media.impl.webrtc.extension.OutboundRtpHeaderExtensionHandler.SendTiming;
 
  /**
   * 将路由后的媒体包转换为当前 WebRTC 会话协商的数据并发送给下行端点。
@@ -334,7 +335,7 @@
 
 
          // 扩展元素通过 URI 匹配上下行 SDP，并替换为下行协商的 ID
-         List<ExtensionElement> mappedElements = mapHeaderExtensions(extensionData);
+         List<ExtensionElement> mappedElements = mapHeaderExtensions(extensionData, rtpPacket);
 
 
          Optional<RtpExtension> select = rtpExtensionProfileSelector.select(mappedElements);
@@ -355,10 +356,14 @@
      /**
       * 将类型化源扩展交给注册表生成下行元素，不在消费者内判断具体类型。
       * @param extensionDataList 源媒体包扩展，允许为空；不修改输入数据
+      * @param packet 已改写 PT 的下行包，仅读取头字段
       * @return 采用订阅端已确认 ID 和数据语义的扩展元素
       */
-     private List<ExtensionElement> mapHeaderExtensions(List<ExtensionData> extensionDataList) {
-         return rtpHeaderExtensionRegistry.write(extensionDataList, outboundMediaLineContext, mid);
+     private List<ExtensionElement> mapHeaderExtensions(List<ExtensionData> extensionDataList, RtpPacket packet) {
+         // 使用已确认的下行 PT 获取时钟，在跨会话排队结束后才计算发送偏移。
+         NegotiatedRtpPayload format = outboundMediaLineContext.getAcceptedSendPayloads().get(packet.getPayloadType());
+         SendTiming timing = format == null ? null : new SendTiming(packet.getTimestamp(), format.clockRate(), senderClockSnapshot);
+         return rtpHeaderExtensionRegistry.write(extensionDataList, outboundMediaLineContext, mid, timing);
      }
 
 
